@@ -108,24 +108,28 @@ bool ok = sdram.verify(SDRAM_PAT_ADDR);
 
 ---
 
-## Timing Reference (100 MHz)
+## Timing Reference (54 MHz, the verified default)
 
 | Parameter | Cycles | Requirement   |
 |-----------|--------|---------------|
 | tRCD      | 2      | ≥ 15 ns       |
 | tRP       | 2      | ≥ 15 ns       |
-| tRC       | 6      | ≥ 60 ns       |
-| tRFC      | 6      | ≥ 60 ns       |
+| tRC       | 4      | ≥ 60 ns       |
+| tRFC      | 4      | ≥ 60 ns       |
 | tWR       | 2      | ≥ 14 ns       |
-| CL        | 3      | CAS latency 3 |
-| Refresh   | 780    | 64ms/8192 rows |
-| Init wait | 20000  | ≥ 100 µs      |
+| CL        | 2      | CAS latency 2 |
+| Refresh   | 400    | 64ms/8192 rows |
+| Init wait | 12000  | ≥ 100 µs      |
+
+For 100 MHz use CAS_LATENCY=3, tRC=tRFC=6, REFRESH_INTERVAL=780, INIT_WAIT=20000. That builds, but the Retrocade shows sporadic failures at 100 MHz; treat it as unsupported.
+
+**SDRAM pin clock:** drive `sdram_clk` from the wrapper's `sdram_clk` output (inverted controller clock). Never use the rPLL `CLKOUTP` phase output: on the Retrocade it produced no working SDRAM clock, and every read returned stale bus data at every phase.
 
 ---
 
 ## CDC Design (Toggle-Handshake)
 
-The Wishbone domain runs at 27 MHz; the SDRAM domain runs at 100 MHz.
+The Wishbone domain runs at 27 MHz; the SDRAM domain runs at 54 MHz.
 
 ```
 WB side:
@@ -166,8 +170,8 @@ WB side:
 |--------------------------|-------------------------------------------|----------------------------------------------|
 | `isReady()` never true    | FPGA bitstream not loaded                 | Upload bitstream; check PLL lock             |
 | All reads return 0xFFFF   | SDRAM pins not connected in constraints   | Verify `papilio_retrocade.cst` is included   |
-| Verify always fails       | CAS latency mismatch                      | Check CAS_LATENCY=3 in `papilio_sdram_ctrl`  |
-| Sporadic wrong data       | CDC timing violation                      | Confirm `clk_sdram` is stable 100 MHz        |
+| Verify always fails       | CAS latency mismatch, or no SDRAM clock   | CAS_LATENCY=2 at 54 MHz; pin clock from the wrapper's `sdram_clk`, not CLKOUTP |
+| Sporadic wrong data       | Clock too fast, or CDC timing violation   | Run at 54 MHz; confirm `clk_sdram` is stable |
 | Write has no effect        | Page boundary not set                     | Set PAGE_REG before paged window writes      |
 
 ---

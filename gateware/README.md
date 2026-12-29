@@ -15,9 +15,9 @@ accessible via the Papilio Wishbone bus.
 
 Low-level state machine that drives the W9825G6KH-6 directly. Handles:
 - 200 µs power-up initialization sequence
-- Mode register programming (CAS=3, burst-length=1)
-- Distributed auto-refresh (every 780 cycles at 100 MHz)
-- Bank state tracking with open-row page-hit optimization
+- Mode register programming (CAS=2, burst-length=1)
+- Auto-refresh (every 400 cycles at 54 MHz)
+- Single-word accesses with auto-precharge (the command engine proven in the Mega Drive and SNES cores)
 - A second port for the hardware verification engine
 
 **Parameters:**
@@ -28,13 +28,13 @@ Low-level state machine that drives the W9825G6KH-6 directly. Handles:
 | `ROW_BITS`       | 13       | Row address bits (8192 rows)      |
 | `COL_BITS`       | 9        | Column address bits (512 cols)    |
 | `BANK_BITS`      | 2        | Bank address bits (4 banks)       |
-| `CAS_LATENCY`    | 3        | CAS latency in cycles             |
-| `REFRESH_INTERVAL` | 780   | Cycles between auto-refresh cmds  |
-| `INIT_WAIT`      | 20000    | Power-up delay in cycles (~200 µs) |
+| `CAS_LATENCY`    | 2        | CAS latency in cycles             |
+| `REFRESH_INTERVAL` | 400   | Cycles between auto-refresh cmds  |
+| `INIT_WAIT`      | 12000    | Power-up delay in cycles (~200 µs) |
 | `tRCD`           | 2        | ACTIVE-to-READ/WRITE latency      |
 | `tRP`            | 2        | PRECHARGE latency                 |
-| `tRC`            | 6        | Row cycle time                    |
-| `tRFC`           | 6        | Auto-refresh cycle time           |
+| `tRC`            | 4        | Row cycle time                    |
+| `tRFC`           | 4        | Auto-refresh cycle time           |
 | `tWR`            | 2        | Write recovery time               |
 
 **Interface:**
@@ -159,18 +159,20 @@ Total: 4 × 8192 × 512 × 2 bytes = 32 MB
 
 ---
 
-## Timing (100 MHz clock)
+## Timing (54 MHz clock; defaults are for this)
 
 | Parameter | Cycles | Time    | Requirement  |
 |-----------|--------|---------|--------------|
 | tRCD      | 2      | 20 ns   | ≥15 ns       |
 | tRP       | 2      | 20 ns   | ≥15 ns       |
-| tRC       | 6      | 60 ns   | ≥60 ns (W9825) |
-| tRFC      | 6      | 60 ns   | ≥60 ns       |
+| tRC       | 4      | 74 ns   | ≥60 ns (W9825) |
+| tRFC      | 4      | 74 ns   | ≥60 ns       |
 | tWR       | 2      | 20 ns   | ≥14 ns       |
-| CAS Latency | 3   | 30 ns   | 3 cycles at 100 MHz |
-| Refresh interval | 780 | 7.8 µs | 64 ms/8192 rows = 7.8 µs |
-| Init wait | 20000  | 200 µs  | ≥100 µs (JEDEC) |
+| CAS Latency | 2   | 37 ns   | 2 cycles at 54 MHz |
+| Refresh interval | 400 | 7.4 µs | 64 ms/8192 rows = 7.8 µs |
+| Init wait | 12000  | 222 µs  | ≥100 µs (JEDEC) |
+
+100 MHz (CL3, tRC=tRFC=6, refresh 780, init 20000) builds but fails sporadically on the Retrocade.
 
 ---
 

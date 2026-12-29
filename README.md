@@ -9,9 +9,9 @@ capture buffers, and general-purpose large storage.
 ## Features
 
 - **32 MB** — Winbond W9825G6KH-6 (4 banks × 8192 rows × 512 cols × 16-bit)
-- **100 MHz SDRAM clock** — dedicated rPLL from 27 MHz system clock
-- **Zero CPU stall design** — toggle-handshake CDC between 27 MHz WB and 100 MHz SDRAM
-- **Open-row page-hit optimization** — consecutive accesses to same row skip ACTIVE
+- **54 MHz SDRAM clock** — dedicated rPLL from the 27 MHz system clock (27 × 2), CAS latency 2. Verified on the Retrocade with the Gowin EDA and the open-source flow. 100 MHz (CL3, tRC 6) builds but has timing margin problems on the board and is not supported yet.
+- **Zero CPU stall design** — toggle-handshake CDC between 27 MHz WB and the SDRAM clock
+- **Proven command engine** — single-word accesses with auto-precharge, the same engine as the Mega Drive and SNES cores
 - **Hardware memory verification** — 4 test patterns run autonomously in FPGA
 - **Paged window access** — 256-word sliding window for streaming transfers
 - **Dual CLI + programmatic API** — works standalone or with `papilio_os`
@@ -184,9 +184,12 @@ output wire        sdram_cas_n,
 output wire        sdram_we_n,
 output wire [1:0]  sdram_dqm,
 
-// Add rPLL for 100 MHz SDRAM clock
-rPLL #(.FCLKIN("27"), .IDIV_SEL(0), .FBDIV_SEL(2), .ODIV_SEL(8))
-    pll_sdram (.CLKIN(clk), .CLKOUT(clk_sdram), .LOCK(pll_lock));
+// rPLL for the 54 MHz SDRAM clock (27 MHz * 2, VCO 864 MHz). Use CLKOUT only: the wrapper's sdram_clk
+// output is the inverted controller clock (180 degrees), which is what the chip needs. Do NOT use the
+// rPLL CLKOUTP phase output for the pin clock: it gave no working SDRAM clock on the Retrocade.
+rPLL #(.FCLKIN("27"), .IDIV_SEL(0), .FBDIV_SEL(1), .ODIV_SEL(16), .DEVICE("GW2A-18C"))
+    pll_sdram (.CLKIN(clk), .CLKOUT(clk_sdram), .LOCK(pll_lock), .RESET(1'b0), .RESET_P(1'b0),
+               .CLKFB(1'b0), .FBDSEL(6'b0), .IDSEL(6'b0), .ODSEL(6'b0), .PSDA(4'b0), .DUTYDA(4'b0), .FDLY(4'b0));
 
 // Instantiate in EXT_SLOT_CONNECT
 `define EXT_SLOT_SDRAM papilio_sdram_wb #(.BASE_ADDR(16'h8000)) u_sdram ( \
