@@ -43,7 +43,7 @@ module sdram_bist_driver #(
 );
 
 localparam [15:0] A_CSR   = 16'h8000, A_DIRA = 16'h8008, A_DIRD = 16'h800C,
-                  A_VCTRL = 16'h8010, A_VSTRT = 16'h8014, A_VSIZE = 16'h8018, A_VFAIL = 16'h801C;
+                  A_VCTRL = 16'h8010, A_VSTRT = 16'h8014, A_VSIZE = 16'h8018, A_VFAIL = 16'h801C, A_VFAIL2 = 16'h8020;
 localparam [15:0] A_MODE  = 16'h2000, A_ATTR = 16'h2023, A_CX = 16'h2021, A_CY = 16'h2022,
                   A_CHR   = 16'h2024, A_CLR  = 16'h202A;
 
@@ -56,8 +56,11 @@ assign sel_hdmi  = ~wb_adr[15];
 reg [1:0]  st_p0, st_p1, st_p2, st_p3;
 reg [23:0] fa_p0, fa_p1, fa_p2, fa_p3;
 reg [3:0]  accf;
-reg [1:0]  st_c;                 // corrupted run: 2 = FAIL seen (good), 3 = missed
+reg [1:0]  st_c;                 // corrupted run: 2 = FAIL seen at the injected address (good), 3 = bad
+reg        c_nofail;             // with st_c==3: 1 = the run passed, 0 = failed at another address
 reg [23:0] fa_c;
+reg [31:0] gx_p0, gx_p1, gx_p2, gx_p3, gx_c;   // {expected, got} at the first failing word
+reg [23:0] fa_tmp;
 reg [2:0]  st_r;                 // retention: 0 idle 1 write 2 wait 3 read 4 pass 5 fail
 reg [15:0] ret_err;
 reg [23:0] ret_fa;
@@ -77,6 +80,18 @@ function [1:0] get_st;
             2'd1: get_st = st_p1;
             2'd2: get_st = st_p2;
             default: get_st = st_p3;
+        endcase
+    end
+endfunction
+
+function [31:0] get_gx;
+    input [3:0] p;
+    begin
+        case (p[1:0])
+            2'd0: get_gx = gx_p0;
+            2'd1: get_gx = gx_p1;
+            2'd2: get_gx = gx_p2;
+            default: get_gx = gx_p3;
         endcase
     end
 endfunction
@@ -139,6 +154,7 @@ function [7:0] chr;
     integer c;
     reg [1:0] s;
     reg [23:0] fa;
+    reg [31:0] gx;
     begin
         c = cc;
         chr = 8'h20;
@@ -162,6 +178,7 @@ function [7:0] chr;
         4'd5, 4'd6, 4'd7, 4'd8: begin
             s  = get_st(r - 4'd5);
             fa = get_fa(r - 4'd5);
+            gx = get_gx(r - 4'd5);
             if (c == 0) chr = 8'h30 + (r - 4'd5);
             if (c >= 2 && c < 11) begin
                 case (r)
@@ -183,6 +200,11 @@ function [7:0] chr;
                 if (c == 20) chr = "0";
                 if (c == 21) chr = "X";
                 if (c >= 22 && c < 28) chr = hex24(fa, c - 22);
+                if (c >= 30 && c < 47) begin
+                    chr = at("GOT      EXP    ", 17, c - 30);
+                    if (c >= 34 && c < 38) chr = hx(gx[4*(37-c) +: 4]);
+                    if (c >= 43 && c < 47) chr = hx(gx[16 + 4*(46-c) +: 4]);
+                end
             end else if (s == 2'd2 && c >= 20 && c < 24) chr = at("NONE", 4, c - 20);
         end
         4'd9: begin
@@ -192,8 +214,13 @@ function [7:0] chr;
                     2'd0: chr = at("....", 4, c - 14);
                     2'd1: chr = at("RUN", 3, c - 14);
                     2'd2: chr = at("FAIL SEEN = GOOD", 16, c - 14);
-                    default: chr = at("NO FAIL = BAD", 13, c - 14);
+                    default: chr = c_nofail ? at("NO FAIL = BAD", 13, c - 14) : at("WRONG ADDRESS = BAD", 19, c - 14);
                 endcase
+            end
+            if (st_c == 2'd3 && c >= 46 && c < 63) begin
+                chr = at("GOT      EXP    ", 17, c - 46);
+                if (c >= 50 && c < 54) chr = hx(gx_c[4*(53-c) +: 4]);
+                if (c >= 59 && c < 63) chr = hx(gx_c[16 + 4*(62-c) +: 4]);
             end
             if (st_c >= 2'd2) begin
                 if (c == 36) chr = "0";
@@ -280,6 +307,7 @@ localparam [5:0]
     S_V_CHK    = 6'd13,
     S_V_FARD   = 6'd14,
     S_V_FACHK  = 6'd15,
+    S_V_FA2    = 6'd29,
     S_V_FIN    = 6'd16,
     S_RW_A     = 6'd18,
     S_RW_D     = 6'd19,
@@ -289,6 +317,7 @@ localparam [5:0]
     S_RR_D     = 6'd24,
     S_RR_CHK   = 6'd25,
     S_RET_FIN  = 6'd26,
+    S_WAITLOCK = 6'd28,
     S_BUS_I    = 6'd40,
     S_BUS_W    = 6'd41,
     S_BUS_G    = 6'd42,
@@ -343,7 +372,8 @@ always @(posedge clk or posedge rst) begin
         wb_adr <= 16'h0; wb_dat_o <= 32'h0; wb_we <= 1'b0; wb_cyc <= 1'b0; wb_stb <= 1'b0;
         st_p0 <= 0; st_p1 <= 0; st_p2 <= 0; st_p3 <= 0;
         fa_p0 <= 0; fa_p1 <= 0; fa_p2 <= 0; fa_p3 <= 0;
-        accf <= 0; st_c <= 0; fa_c <= 0; st_r <= 0; ret_err <= 0; ret_fa <= 0; ret_sec <= 0;
+        gx_p0 <= 0; gx_p1 <= 0; gx_p2 <= 0; gx_p3 <= 0; gx_c <= 0; fa_tmp <= 0;
+        accf <= 0; c_nofail <= 0; st_c <= 0; fa_c <= 0; st_r <= 0; ret_err <= 0; ret_fa <= 0; ret_sec <= 0;
         run_count <= 0; idx <= 0; cur_start <= 0; cur_size <= 0; cur_pat <= 0; cur_inj <= 0;
         tmo <= 0; sec_cnt <= 0; dly <= 0; ri <= 0; rd <= 0; rrow <= 0; rcol <= 0;
         lock_q <= 1'b0; pass_rd <= 1'b0;
@@ -364,7 +394,7 @@ always @(posedge clk or posedge rst) begin
         S_REND_Y: begin rcol <= 7'd0; bus(A_CY, {28'h0, rrow}, 1'b1, S_REND_C); end
         S_REND_C: bus(A_CHR, {24'h0, chr(rrow, rcol)}, 1'b1, S_REND_N);
         S_REND_N: begin
-            if (rcol == 7'd54) begin
+            if (rcol == 7'd63) begin
                 if (rrow == 4'd11) state <= rret;
                 else begin rrow <= rrow + 4'd1; state <= S_REND_A; end
             end else begin
@@ -373,9 +403,11 @@ always @(posedge clk or posedge rst) begin
         end
 
         // ---------------- init ----------------
-        S_RST: if (pll_lock) bus(A_MODE, 32'h1, 1'b1, S_ATTR);       // text mode
+        S_RST: bus(A_MODE, 32'h1, 1'b1, S_ATTR);                     // text mode (does not wait for the SDRAM PLL)
         S_ATTR: bus(A_ATTR, 32'h0F, 1'b1, S_CLR);
-        S_CLR:  bus(A_CLR, 32'h0, 1'b1, S_INIT_RD);
+        S_CLR:  bus(A_CLR, 32'h0, 1'b1, S_FIRST_R);
+        S_FIRST_R: begin rret <= S_WAITLOCK; state <= S_REND; end   // show the screen even without PLL lock
+        S_WAITLOCK: if (pll_lock) begin rret <= S_INIT_RD; state <= S_REND; end
         S_INIT_RD: bus(A_CSR, 32'h0, 1'b0, S_INIT_CHK);
         S_INIT_CHK: begin
             if (rd[0]) begin rret <= S_NEXT; state <= S_REND; end
@@ -422,17 +454,18 @@ always @(posedge clk or posedge rst) begin
                 if (rd[9]) state <= S_V_FIN;
                 else state <= S_V_FARD;
             end else if (tmo > TIMEOUT_CLKS) begin
-                pass_rd <= 1'b0; rd <= 32'h00EEEEEE; state <= S_V_FACHK;   // timeout: fail address 0xEEEEEE
+                pass_rd <= 1'b0; fa_tmp <= 24'hEEEEEE; rd <= 32'h0; state <= S_V_FACHK;   // timeout: fail address 0xEEEEEE
             end else state <= S_V_RD;
         end
-        S_V_FARD:  bus(A_VFAIL, 32'h0, 1'b0, S_V_FACHK);
+        S_V_FARD:  bus(A_VFAIL, 32'h0, 1'b0, S_V_FA2);
+        S_V_FA2:   begin fa_tmp <= rd[23:0]; bus(A_VFAIL2, 32'h0, 1'b0, S_V_FACHK); end
         S_V_FACHK: begin
-            if (cur_inj) fa_c <= rd[23:0];
+            if (cur_inj) begin fa_c <= fa_tmp; gx_c <= rd; end
             else case (cur_pat)
-                2'd0: if (!accf[0]) begin accf[0] <= 1'b1; fa_p0 <= rd[23:0]; end
-                2'd1: if (!accf[1]) begin accf[1] <= 1'b1; fa_p1 <= rd[23:0]; end
-                2'd2: if (!accf[2]) begin accf[2] <= 1'b1; fa_p2 <= rd[23:0]; end
-                default: if (!accf[3]) begin accf[3] <= 1'b1; fa_p3 <= rd[23:0]; end
+                2'd0: if (!accf[0]) begin accf[0] <= 1'b1; fa_p0 <= fa_tmp; gx_p0 <= rd; end
+                2'd1: if (!accf[1]) begin accf[1] <= 1'b1; fa_p1 <= fa_tmp; gx_p1 <= rd; end
+                2'd2: if (!accf[2]) begin accf[2] <= 1'b1; fa_p2 <= fa_tmp; gx_p2 <= rd; end
+                default: if (!accf[3]) begin accf[3] <= 1'b1; fa_p3 <= fa_tmp; gx_p3 <= rd; end
             endcase
             state <= S_V_FIN;
         end
@@ -440,6 +473,7 @@ always @(posedge clk or posedge rst) begin
             if (cur_inj) begin
                 // corrupted run: FAIL expected, with the injected address
                 st_c <= (!pass_rd && fa_c == (cur_start + (cur_size >> 1))) ? 2'd2 : 2'd3;
+                c_nofail <= pass_rd;
                 idx <= idx + 4'd1;
             end else begin
                 if (half1) begin

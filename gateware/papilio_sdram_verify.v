@@ -32,6 +32,8 @@ module papilio_sdram_verify #(
     output reg                   done,
     output reg                   pass,
     output reg  [ADDR_WIDTH-1:0] fail_addr,
+    output reg  [DATA_WIDTH-1:0] fail_got,   // data read at the first failing address
+    output reg  [DATA_WIDTH-1:0] fail_exp,   // data expected there
 
     // Memory controller port
     output reg                   ctrl_req,
@@ -99,6 +101,8 @@ always @(posedge clk or posedge rst) begin
         done       <= 1'b0;
         pass       <= 1'b0;
         fail_addr  <= {ADDR_WIDTH{1'b0}};
+        fail_got   <= {DATA_WIDTH{1'b0}};
+        fail_exp   <= {DATA_WIDTH{1'b0}};
         ctrl_req   <= 1'b0;
         ctrl_we    <= 1'b0;
         ctrl_addr  <= {ADDR_WIDTH{1'b0}};
@@ -178,6 +182,8 @@ always @(posedge clk or posedge rst) begin
                             if (pass) begin
                                 pass      <= 1'b0;
                                 fail_addr <= cur_addr;
+                                fail_got  <= ctrl_rdata;
+                                fail_exp  <= expected;
                             end
                         end
                     end

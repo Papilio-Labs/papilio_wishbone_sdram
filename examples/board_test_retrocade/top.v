@@ -52,12 +52,12 @@ module top (
     );
     assign sdram_clk = clk_sdram_pin;
 
-    // ---- reset: hold until the PLL is locked and 255 clocks have passed ----
+    // ---- reset: 255 clocks after configuration. Not gated by pll_lock, so HDMI and the
+    //      status screen still come up (showing PLL LOCK: N) if the SDRAM PLL does not lock.
     reg [7:0] por = 8'd0;
     reg       rst = 1'b1;
     always @(posedge clk) begin
-        if (!pll_lock) begin por <= 8'd0; rst <= 1'b1; end
-        else if (por != 8'hFF) por <= por + 8'd1;
+        if (por != 8'hFF) por <= por + 8'd1;
         else rst <= 1'b0;
     end
 

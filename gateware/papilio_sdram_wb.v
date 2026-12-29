@@ -142,6 +142,7 @@ wire                  vfy_running;
 wire                  vfy_done;
 wire                  vfy_pass;
 wire [ADDR_WIDTH-1:0] vfy_fail_addr;
+wire [DATA_WIDTH-1:0] vfy_fail_got, vfy_fail_exp;
 
 // ============================================================
 // Controller and verify engine instantiation
@@ -201,6 +202,8 @@ papilio_sdram_verify #(
     .done       (vfy_done),
     .pass       (vfy_pass),
     .fail_addr  (vfy_fail_addr),
+    .fail_got   (vfy_fail_got),
+    .fail_exp   (vfy_fail_exp),
     // Controller port
     .ctrl_req   (vfy_ctrl_req),
     .ctrl_we    (vfy_ctrl_we),
@@ -321,6 +324,7 @@ always @(posedge clk or posedge rst) begin
                             4'h5: wb_dat_o <= {{(32-ADDR_WIDTH){1'b0}}, vfy_start_addr};
                             4'h6: wb_dat_o <= {{(32-ADDR_WIDTH){1'b0}}, vfy_size};
                             4'h7: wb_dat_o <= {{(32-ADDR_WIDTH){1'b0}}, vfy_fail_addr};
+                            4'h8: wb_dat_o <= {vfy_fail_exp, vfy_fail_got};   // VFY_FAIL_DATA @0x0020
                             default: wb_dat_o <= 32'hDEADBEEF;
                         endcase
                     end else begin

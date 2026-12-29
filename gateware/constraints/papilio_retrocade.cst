@@ -51,7 +51,7 @@ IO_LOC "sdram_dq[15]" D11;
 // ----------------------------------------------------------------
 IO_LOC "sdram_clk"   A14;  // Clock (100 MHz from PLL)
 IO_LOC "sdram_cke"   B14;  // Clock Enable (held high after init)
-IO_LOC "sdram_cs_n"  T9;   // Chip Select (active low)
+IO_LOC "sdram_cs_n"  L14;  // Chip Select (active low); T9 in earlier versions was wrong
 IO_LOC "sdram_ras_n" K15;  // Row Address Strobe (active low)
 IO_LOC "sdram_cas_n" K14;  // Column Address Strobe (active low)
 IO_LOC "sdram_we_n"  K16;  // Write Enable (active low)

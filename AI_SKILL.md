@@ -195,7 +195,7 @@ From `gateware/constraints/papilio_retrocade.cst`:
 | sdram_ba[1]    | N14  | sdram_dq[14]   | D10  |
 | sdram_clk      | A14  | sdram_dq[15]   | D11  |
 | sdram_cke      | B14  | sdram_dqm[0]   | J15  |
-| sdram_cs_n     | T9   | sdram_dqm[1]   | B13  |
+| sdram_cs_n     | L14  | sdram_dqm[1]   | B13  |
 | sdram_ras_n    | K15  |                |      |
 | sdram_cas_n    | K14  |                |      |
 | sdram_we_n     | K16  |                |      |
