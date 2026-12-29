@@ -41,7 +41,7 @@ module tb;
         .wb_cyc_i(cyc & sel_s), .wb_stb_i(stb & sel_s), .wb_ack_o(ack_s), .clk_sdram(clk_s),
         .sdram_addr(sa), .sdram_ba(sba), .sdram_dq(sdq), .sdram_clk(sclk), .sdram_cke(scke),
         .sdram_cs_n(scs), .sdram_ras_n(sras), .sdram_cas_n(scas), .sdram_we_n(swe), .sdram_dqm(sdqm));
-    sdram_model mem (
+    sdram_model #(.CAS_LAT(2)) mem (
         .clk(sclk), .cke(scke), .cs_n(scs), .ras_n(sras), .cas_n(scas), .we_n(swe),
         .addr(sa), .ba(sba), .dq(sdq), .dqm(sdqm));
     hdmi_stub hd (.clk(clk), .rst(rst), .wb_adr_i(adr), .wb_dat_i(dat_o), .wb_dat_o(dat_h),

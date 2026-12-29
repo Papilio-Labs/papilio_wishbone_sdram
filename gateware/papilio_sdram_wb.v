@@ -35,12 +35,12 @@ module papilio_sdram_wb #(
     // Timing (passed through to papilio_sdram_ctrl)
     parameter tRCD        = 2,
     parameter tRP         = 2,
-    parameter tRC         = 6,
-    parameter tRFC        = 6,
+    parameter tRC         = 4,     // 54 MHz defaults, see papilio_sdram_ctrl.v
+    parameter tRFC        = 4,
     parameter tWR         = 2,
-    parameter CAS_LATENCY = 3,
-    parameter REFRESH_INTERVAL = 780,
-    parameter INIT_WAIT   = 20000
+    parameter CAS_LATENCY = 2,
+    parameter REFRESH_INTERVAL = 400,
+    parameter INIT_WAIT   = 12000
 ) (
     // Wishbone interface (27 MHz domain)
     input  wire        clk,

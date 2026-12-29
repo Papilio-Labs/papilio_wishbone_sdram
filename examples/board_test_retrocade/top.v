@@ -12,12 +12,12 @@
 `ifndef PHASE_DEG
 `define PHASE_DEG 0
 `endif
-// SDRAM clock: 27 * (FBDIV+1) / (IDIV+1).  100.29 MHz default; the build script patches these for 54 MHz.
-`define PLL_IDIV 6
-`define PLL_FBDIV 25
-`define PLL_ODIV 8
-`define SD_REFRESH 780
-`define SD_INIT 20000
+// SDRAM clock: 27 * (FBDIV+1) / (IDIV+1).  54 MHz default (27*2/1, VCO 864 MHz); the build script patches these for 100.29 MHz.
+`define PLL_IDIV 0
+`define PLL_FBDIV 1
+`define PLL_ODIV 16
+`define SD_REFRESH 400
+`define SD_INIT 12000
 `ifndef LINETEST
 `define LINETEST 1
 `endif

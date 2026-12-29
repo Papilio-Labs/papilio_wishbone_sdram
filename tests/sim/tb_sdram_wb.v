@@ -90,7 +90,8 @@ papilio_sdram_wb #(
 sdram_model #(
     .DATA_WIDTH (DATA_WIDTH),
     .ROW_BITS   (ROW_BITS),
-    .COL_BITS   (COL_BITS)
+    .COL_BITS   (COL_BITS),
+    .CAS_LAT    (2)
 ) sdram (
     .clk     (sdram_clk),
     .cke     (sdram_cke),

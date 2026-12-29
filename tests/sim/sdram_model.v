@@ -122,9 +122,9 @@ always @(posedge clk) begin
     cas_pipe[0]  <= {DATA_WIDTH{1'bx}};
     cas_valid[0] <= 1'b0;
 
-    // Output read data when pipeline head is valid
-    if (cas_valid[CAS_LAT]) begin
-        dq_out <= cas_pipe[CAS_LAT];
+    // Output read data CAS_LAT clock edges after the READ command (as the real chip does)
+    if (cas_valid[CAS_LAT-1]) begin
+        dq_out <= cas_pipe[CAS_LAT-1];
         dq_oe  <= 1'b1;
     end
 

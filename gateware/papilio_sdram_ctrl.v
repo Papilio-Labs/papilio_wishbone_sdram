@@ -1,61 +1,51 @@
 // papilio_sdram_ctrl.v
-// Parameterized SDR SDRAM controller
-// Default parameters: Winbond W9825G6KH-6 at 100 MHz (SDRAM clock domain)
+// SDR SDRAM controller for the Papilio Retrocade (Winbond W9825G6KH-6)
+//
+// The command engine is the one that is proven on this board in the Mega Drive and SNES cores
+// (single-word accesses with auto-precharge, CKE tied high, CS tied low, CAS latency 2, SDRAM pin clock
+// shifted by the PLL).  It derives from nand2mario's sdram.v (GPL-3).  This wrapper adds the library's
+// request / verify-port interface, the refresh timer and the power-up wait.
 //
 // Register Interface (internal, connected via papilio_sdram_wb):
-//   Caller presents:  req, we, addr[24:0], wdata[15:0]
-//   Controller returns: ack, rdata[15:0], init_done, busy
+//   Caller presents:  req, we, addr[23:0] (word address {bank, row, column}), wdata[15:0]
+//   Controller returns: ack (one cycle, rdata valid), rdata[15:0], init_done, busy
 //
-// Timing defaults (W9825G6KH-6 at 100 MHz, all in clock cycles):
-//   tRCD=2, tRP=2, tRC=6, tRFC=6, tWR=2, CAS=3
-//   Refresh interval: 780 cycles (64ms/8192 rows @ 100MHz)
-//   Init wait: 20000 cycles (200µs @ 100MHz)
-//
-// Address mapping:
-//   addr[24:23] = bank (BA1:BA0)
-//   addr[22:10] = row  (A12:A0)
-//   addr[9:1]   = col  (A8:A0), A10=0 (no auto-precharge)
-//   addr[0]     = byte select (used by wrapper for 16-bit->32-bit packing)
+// Defaults are for 54 MHz (27 MHz * 2), tRCD=2, tRP=2, tRC=4, tWR=2, CAS=2:
+//   one access takes ACT, READ/WRITE after tRCD, data CAS clocks later, auto-precharge (A10=1).
+//   Refresh every 400 clocks (7.4 us), 12000 clocks (222 us) power-up wait.
+// For 100 MHz use tRC=6 and CAS_LATENCY=3 and re-time the SDRAM pin clock phase.
 
 `default_nettype none
 
 module papilio_sdram_ctrl #(
-    // Memory organization (W9825G6KH-6 defaults)
-    parameter ROW_BITS    = 13,   // 8192 rows
-    parameter COL_BITS    = 9,    // 512 columns
-    parameter BANK_BITS   = 2,    // 4 banks
+    parameter ROW_BITS    = 13,
+    parameter COL_BITS    = 9,
+    parameter BANK_BITS   = 2,
     parameter DATA_WIDTH  = 16,
 
-    // Timing in SDRAM clock cycles (100 MHz defaults)
-    parameter tRCD        = 2,    // RAS to CAS delay (18ns)
-    parameter tRP         = 2,    // Precharge time (18ns)
-    parameter tRC         = 6,    // Active to active same bank (60ns)
-    parameter tRFC        = 6,    // Auto-refresh cycle time (60ns)
-    parameter tWR         = 2,    // Write recovery (12ns)
-    parameter CAS_LATENCY = 3,    // CAS latency
+    parameter tRCD        = 2,
+    parameter tRP         = 2,
+    parameter tRC         = 4,
+    parameter tRFC        = 4,    // unused: refresh takes tRC clocks
+    parameter tWR         = 2,
+    parameter CAS_LATENCY = 2,
 
-    // Refresh interval (64ms / 8192 rows @ 100MHz = ~780 cycles)
-    parameter REFRESH_INTERVAL = 780,
-
-    // Init wait: 200µs @ 100 MHz
-    parameter INIT_WAIT   = 20000
+    parameter REFRESH_INTERVAL = 400,
+    parameter INIT_WAIT   = 12000
 ) (
-    input  wire                         clk,       // SDRAM clock (100 MHz)
+    input  wire                         clk,       // SDRAM controller clock (phase 0 of the PLL)
     input  wire                         rst,
 
-    // Request interface (from Wishbone wrapper, already CDC'd)
-    input  wire                         req,       // pulse: request valid
-    input  wire                         we,        // 1=write, 0=read
-    input  wire [ROW_BITS+COL_BITS+BANK_BITS-1:0] addr,  // byte-word address
-    input  wire [DATA_WIDTH-1:0]        wdata,     // write data
-    output reg                          ack,       // pulse: operation complete
-    output reg  [DATA_WIDTH-1:0]        rdata,     // read data (valid on ack)
+    input  wire                         req,       // request valid (level or pulse, sampled while idle)
+    input  wire                         we,
+    input  wire [ROW_BITS+COL_BITS+BANK_BITS-1:0] addr,
+    input  wire [DATA_WIDTH-1:0]        wdata,
+    output reg                          ack,
+    output reg  [DATA_WIDTH-1:0]        rdata,
 
-    // Status
     output reg                          init_done,
     output wire                         busy,
 
-    // Verify engine interface (direct port access)
     input  wire                         vfy_req,
     input  wire                         vfy_we,
     input  wire [ROW_BITS+COL_BITS+BANK_BITS-1:0] vfy_addr,
@@ -63,428 +53,240 @@ module papilio_sdram_ctrl #(
     output reg                          vfy_ack,
     output reg  [DATA_WIDTH-1:0]        vfy_rdata,
 
-    // SDRAM physical pins
     output reg  [ROW_BITS-1:0]          sdram_addr,
     output reg  [BANK_BITS-1:0]         sdram_ba,
     inout  wire [DATA_WIDTH-1:0]        sdram_dq,
     output wire                         sdram_clk,
-    output reg                          sdram_cke,
-    output reg                          sdram_cs_n,
+    output wire                         sdram_cke,
+    output wire                         sdram_cs_n,
     output reg                          sdram_ras_n,
     output reg                          sdram_cas_n,
     output reg                          sdram_we_n,
     output reg  [DATA_WIDTH/8-1:0]      sdram_dqm,
 
-    // Debug: DQ sampled on each of the 8 clock edges after a direct-port READ command
+    // Debug: DQ sampled on each of the 8 clock edges after a direct-port READ
     output reg  [8*DATA_WIDTH-1:0]      dbg_dq
 );
 
-// ============================================================
-// SDRAM command encoding (CS=0, RAS, CAS, WE)
-// ============================================================
-localparam CMD_NOP        = 4'b0111;
-localparam CMD_ACTIVE     = 4'b0011;
-localparam CMD_READ       = 4'b0101;
-localparam CMD_WRITE      = 4'b0100;
-localparam CMD_PRECHARGE  = 4'b0010;
-localparam CMD_AUTO_REF   = 4'b0001;
-localparam CMD_LOAD_MODE  = 4'b0000;
-localparam CMD_DESELECT   = 4'b1000;
+localparam [4:0] T_RCD = tRCD, T_RP = tRP, T_RC = tRC, T_WR = tWR, T_MRD = 5'd2;
+localparam [4:0] CAS = CAS_LATENCY;
 
-// Mode register: CL=3, sequential burst, full page burst (but we use burst len=1)
-// Burst length=1 (bits[2:0]=000), sequential, CL=3 (bits[6:4]=011)
-localparam MODE_REG = 13'b0_00_011_0_000;  // A12:0
+assign sdram_clk = ~clk;      // simulation model clock: the proven 180 degree pin clock; on hardware the pin clock comes from the PLL
+assign sdram_cke = 1'b1;
+assign sdram_cs_n = 1'b0;
 
-// ============================================================
-// Internal signals
-// ============================================================
-reg  [DATA_WIDTH-1:0] dq_out;
-reg                   dq_oe;
+// ---------------------------------------------------------------------------
+// Command engine
+// ---------------------------------------------------------------------------
+reg                  dq_oen;
+reg [DATA_WIDTH-1:0] dq_out;
+assign sdram_dq = dq_oen ? {DATA_WIDTH{1'bz}} : dq_out;
 
-// Open row tracking per bank
-reg [ROW_BITS-1:0]    open_row  [0:(1<<BANK_BITS)-1];
-reg                   row_open  [0:(1<<BANK_BITS)-1];
+localparam [2:0] INIT = 3'd0, CONFIG = 3'd1, IDLE = 3'd2, READ = 3'd3, WRITE = 3'd4, REFRESH = 3'd5;
+localparam [2:0] CMD_SetModeReg   = 3'b000;
+localparam [2:0] CMD_AutoRefresh  = 3'b001;
+localparam [2:0] CMD_PreCharge    = 3'b010;
+localparam [2:0] CMD_BankActivate = 3'b011;
+localparam [2:0] CMD_Write        = 3'b100;
+localparam [2:0] CMD_Read         = 3'b101;
+localparam [2:0] CMD_NOP          = 3'b111;
 
-// Refresh counter
+localparam [ROW_BITS-1:0] MODE_REG = {{(ROW_BITS-10){1'b0}}, 3'b000, CAS[2:0], 1'b0, 3'b000};
+
+reg [2:0] state;
+reg [4:0] cycle;
+reg       cfg_now;
+reg       eng_busy;
+reg       data_ready;
+reg       e_rd, e_wr, e_ref;          // command pulses from the wrapper
+reg [ROW_BITS+COL_BITS+BANK_BITS-1:0] e_addr;
+reg [DATA_WIDTH-1:0]                  e_din;
+
+wire [COL_BITS-1:0]  col_addr  = e_addr[COL_BITS-1:0];
+wire [ROW_BITS-1:0]  row_addr  = e_addr[ROW_BITS+COL_BITS-1:COL_BITS];
+wire [BANK_BITS-1:0] bank_addr = e_addr[BANK_BITS+ROW_BITS+COL_BITS-1:ROW_BITS+COL_BITS];
+
+always @(posedge clk) begin
+    cycle <= (cycle == 5'd31) ? 5'd31 : cycle + 5'd1;
+    {sdram_ras_n, sdram_cas_n, sdram_we_n} <= CMD_NOP;
+    casex ({state, cycle})
+        {INIT, 5'bxxxxx}: if (cfg_now) begin
+            state <= CONFIG;
+            cycle <= 5'd0;
+        end
+
+        {CONFIG, 5'd0}: begin
+            {sdram_ras_n, sdram_cas_n, sdram_we_n} <= CMD_PreCharge;
+            sdram_addr <= {{(ROW_BITS-11){1'b0}}, 1'b1, 10'b0};
+        end
+        {CONFIG, T_RP}: {sdram_ras_n, sdram_cas_n, sdram_we_n} <= CMD_AutoRefresh;
+        {CONFIG, T_RP+T_RC}: {sdram_ras_n, sdram_cas_n, sdram_we_n} <= CMD_AutoRefresh;
+        {CONFIG, T_RP+T_RC+T_RC}: begin
+            {sdram_ras_n, sdram_cas_n, sdram_we_n} <= CMD_SetModeReg;
+            sdram_addr <= MODE_REG;
+            sdram_ba   <= {BANK_BITS{1'b0}};
+        end
+        {CONFIG, T_RP+T_RC+T_RC+T_MRD}: begin
+            state    <= IDLE;
+            eng_busy <= 1'b0;
+        end
+
+        {IDLE, 5'bxxxxx}: if (e_rd | e_wr) begin
+            {sdram_ras_n, sdram_cas_n, sdram_we_n} <= CMD_BankActivate;
+            sdram_ba   <= bank_addr;
+            sdram_addr <= row_addr;
+            state      <= e_rd ? READ : WRITE;
+            cycle      <= 5'd1;
+            eng_busy   <= 1'b1;
+        end else if (e_ref) begin
+            {sdram_ras_n, sdram_cas_n, sdram_we_n} <= CMD_AutoRefresh;
+            state    <= REFRESH;
+            cycle    <= 5'd1;
+            eng_busy <= 1'b1;
+        end
+
+        // read: ACT, READ after tRCD, data CAS clocks later
+        {READ, T_RCD}: begin
+            {sdram_ras_n, sdram_cas_n, sdram_we_n} <= CMD_Read;
+            sdram_addr <= {{(ROW_BITS-11){1'b0}}, 1'b1, 1'b0, col_addr};   // A10 = auto precharge
+            sdram_dqm  <= {(DATA_WIDTH/8){1'b0}};
+        end
+        {READ, T_RCD+CAS}: data_ready <= 1'b1;
+        {READ, T_RCD+CAS+5'd1}: begin
+            data_ready <= 1'b0;
+            eng_busy   <= 1'b0;
+            state      <= IDLE;
+        end
+
+        // write: ACT, WRITE after tRCD with the data in the same clock
+        {WRITE, T_RCD}: begin
+            {sdram_ras_n, sdram_cas_n, sdram_we_n} <= CMD_Write;
+            sdram_addr <= {{(ROW_BITS-11){1'b0}}, 1'b1, 1'b0, col_addr};
+            sdram_dqm  <= {(DATA_WIDTH/8){1'b0}};
+            dq_out     <= e_din;
+            dq_oen     <= 1'b0;
+        end
+        {WRITE, T_RCD+5'd1}: dq_oen <= 1'b1;
+        {WRITE, T_RCD+T_WR+T_RP}: begin
+            eng_busy <= 1'b0;
+            state    <= IDLE;
+        end
+
+        {REFRESH, T_RC}: begin
+            state    <= IDLE;
+            eng_busy <= 1'b0;
+        end
+    endcase
+
+    if (rst) begin
+        eng_busy   <= 1'b1;
+        dq_oen     <= 1'b1;
+        sdram_dqm  <= {(DATA_WIDTH/8){1'b0}};
+        state      <= INIT;
+        data_ready <= 1'b0;
+        cycle      <= 5'd0;
+    end
+end
+
+// power-up wait, then one cfg_now pulse
+reg [15:0] pu_cnt;
+reg        pu_done, pu_done_p1;
+always @(posedge clk) begin
+    pu_done_p1 <= pu_done;
+    cfg_now    <= pu_done & ~pu_done_p1;
+    if (pu_cnt != INIT_WAIT) begin
+        pu_cnt  <= pu_cnt + 16'd1;
+        pu_done <= 1'b0;
+    end else
+        pu_done <= 1'b1;
+    if (rst) begin
+        pu_cnt  <= 16'd0;
+        pu_done <= 1'b0;
+    end
+end
+
+// ---------------------------------------------------------------------------
+// Request wrapper
+// ---------------------------------------------------------------------------
+localparam [1:0] W_IDLE = 2'd0, W_WAIT = 2'd1;
+reg [1:0] ws;
+reg       w_is_rd, w_vfy, w_is_ref;
+reg       vfy_gate;
 reg [$clog2(REFRESH_INTERVAL+1)-1:0] refresh_cnt;
-reg                                  need_refresh;
-
-// Timer for wait states
-reg [14:0] timer;
-
-// Debug capture of DQ after a direct-port READ
+reg       refresh_due;
 reg [3:0] dbg_cnt;
 reg       dbg_run;
 
-// Current request
-reg                               cur_we;
-reg [ROW_BITS+COL_BITS+BANK_BITS-1:0] cur_addr;
-reg [DATA_WIDTH-1:0]              cur_wdata;
-reg                               cur_vfy;   // 1 = from verify engine
-
-// Address breakdown helpers (from cur_addr)
-wire [BANK_BITS-1:0] cur_bank = cur_addr[ROW_BITS+COL_BITS+BANK_BITS-1 : ROW_BITS+COL_BITS];
-wire [ROW_BITS-1:0]  cur_row  = cur_addr[ROW_BITS+COL_BITS-1 : COL_BITS];
-wire [COL_BITS-1:0]  cur_col  = cur_addr[COL_BITS-1:0];
-
-// State machine
-localparam S_RESET           = 5'd0;
-localparam S_INIT_WAIT       = 5'd1;
-localparam S_INIT_PRECHARGE  = 5'd2;
-localparam S_INIT_PC_WAIT    = 5'd3;
-localparam S_INIT_REF1       = 5'd4;
-localparam S_INIT_REF1_WAIT  = 5'd5;
-localparam S_INIT_REF2       = 5'd6;
-localparam S_INIT_REF2_WAIT  = 5'd7;
-localparam S_INIT_MODE       = 5'd8;
-localparam S_INIT_MODE_WAIT  = 5'd9;
-localparam S_IDLE            = 5'd10;
-localparam S_REFRESH         = 5'd11;
-localparam S_REFRESH_WAIT    = 5'd12;
-localparam S_ACTIVE          = 5'd13;
-localparam S_ACTIVE_WAIT     = 5'd14;
-localparam S_READ            = 5'd15;
-localparam S_READ_CL         = 5'd16;
-localparam S_READ_DATA       = 5'd17;
-localparam S_WRITE           = 5'd18;
-localparam S_WRITE_WAIT      = 5'd19;
-localparam S_PRECHARGE       = 5'd20;
-localparam S_PRECHARGE_WAIT  = 5'd21;
-
-reg [4:0] state;
-reg       vfy_gate;  // 1-cycle inhibit: block vfy_req re-capture after vfy_ack
-
-assign busy = (state != S_IDLE);
-
-// ============================================================
-// SDRAM clock: pass through (phase shift handled externally via PLL)
-// ============================================================
-assign sdram_clk = clk;
-
-// ============================================================
-// Tristate DQ
-// ============================================================
-assign sdram_dq = dq_oe ? dq_out : {DATA_WIDTH{1'bz}};
-
-// Issue command helper task (combinational assignment via always block)
-task issue_cmd;
-    input [3:0] cmd;
-    input [ROW_BITS-1:0] a;
-    input [BANK_BITS-1:0] ba;
-    begin
-        sdram_cs_n  <= cmd[3];
-        sdram_ras_n <= cmd[2];
-        sdram_cas_n <= cmd[1];
-        sdram_we_n  <= cmd[0];
-        sdram_addr  <= a;
-        sdram_ba    <= ba;
-    end
-endtask
-
-// ============================================================
-// Main state machine
-// ============================================================
-integer i;
+assign busy = (ws != W_IDLE);
 
 always @(posedge clk or posedge rst) begin
     if (rst) begin
-        state      <= S_RESET;
-        init_done  <= 1'b0;
-        ack        <= 1'b0;
-        vfy_ack    <= 1'b0;
-        vfy_gate   <= 1'b0;
-        dq_oe      <= 1'b0;
-        dq_out     <= {DATA_WIDTH{1'b0}};
-        sdram_cke  <= 1'b0;
-        sdram_cs_n <= 1'b1;
-        sdram_ras_n<= 1'b1;
-        sdram_cas_n<= 1'b1;
-        sdram_we_n <= 1'b1;
-        sdram_addr <= {ROW_BITS{1'b0}};
-        sdram_ba   <= {BANK_BITS{1'b0}};
-        sdram_dqm  <= {(DATA_WIDTH/8){1'b0}};
-        refresh_cnt<= {$clog2(REFRESH_INTERVAL+1){1'b0}};
-        need_refresh<= 1'b0;
-        timer      <= 15'd0;
-        dbg_cnt    <= 4'd0;
-        dbg_run    <= 1'b0;
-        dbg_dq     <= {(8*DATA_WIDTH){1'b0}};
-        rdata      <= {DATA_WIDTH{1'b0}};
-        vfy_rdata  <= {DATA_WIDTH{1'b0}};
-        for (i = 0; i < (1<<BANK_BITS); i = i+1) begin
-            row_open[i] <= 1'b0;
-            open_row[i] <= {ROW_BITS{1'b0}};
-        end
+        ws <= W_IDLE; ack <= 1'b0; vfy_ack <= 1'b0; vfy_gate <= 1'b0; init_done <= 1'b0;
+        e_rd <= 1'b0; e_wr <= 1'b0; e_ref <= 1'b0; e_addr <= 0; e_din <= 0;
+        rdata <= 0; vfy_rdata <= 0; w_is_rd <= 1'b0; w_vfy <= 1'b0; w_is_ref <= 1'b0;
+        refresh_cnt <= 0; refresh_due <= 1'b0;
+        dbg_cnt <= 4'd0; dbg_run <= 1'b0; dbg_dq <= 0;
     end else begin
-        // Default: NOP, DQ not driven, clear pulses
-        issue_cmd(CMD_NOP, {ROW_BITS{1'b0}}, {BANK_BITS{1'b0}});
-        dq_oe   <= 1'b0;
-        ack     <= 1'b0;
-        vfy_ack <= 1'b0;
+        ack      <= 1'b0;
+        vfy_ack  <= 1'b0;
         vfy_gate <= 1'b0;
-        sdram_dqm <= {(DATA_WIDTH/8){1'b0}};
+        e_rd     <= 1'b0;
+        e_wr     <= 1'b0;
+        e_ref    <= 1'b0;
 
-        // Debug capture: sample DQ on 8 consecutive edges starting at the edge the READ reaches the SDRAM
+        if (refresh_cnt == REFRESH_INTERVAL - 1) begin
+            refresh_cnt <= 0;
+            refresh_due <= 1'b1;
+        end else
+            refresh_cnt <= refresh_cnt + 1'b1;
+
+        // debug capture: 8 samples on consecutive edges after a direct-port read command
         if (dbg_run) begin
             dbg_dq[dbg_cnt*DATA_WIDTH +: DATA_WIDTH] <= sdram_dq;
             dbg_cnt <= dbg_cnt + 4'd1;
             if (dbg_cnt == 4'd7) dbg_run <= 1'b0;
         end
 
-        // Refresh counter
-        if (refresh_cnt == REFRESH_INTERVAL - 1) begin
-            refresh_cnt  <= 0;
-            need_refresh <= 1'b1;
-        end else begin
-            refresh_cnt <= refresh_cnt + 1'b1;
-        end
-
-        // (refresh counter and state machine below)
-
-        case (state)
-            // --------------------------------------------------------
-            S_RESET: begin
-                sdram_cke <= 1'b1;
-                timer     <= INIT_WAIT - 1;
-                state     <= S_INIT_WAIT;
-            end
-
-            // --------------------------------------------------------
-            S_INIT_WAIT: begin
-                if (timer == 0)
-                    state <= S_INIT_PRECHARGE;
-                else
-                    timer <= timer - 1'b1;
-            end
-
-            // --------------------------------------------------------
-            // Precharge all banks
-            S_INIT_PRECHARGE: begin
-                issue_cmd(CMD_PRECHARGE, {{(ROW_BITS-11){1'b0}}, 1'b1, {10{1'b0}}}, {BANK_BITS{1'b0}});
-                timer <= tRP - 2;
-                state <= S_INIT_PC_WAIT;
-            end
-
-            S_INIT_PC_WAIT: begin
-                if (timer == 0) state <= S_INIT_REF1;
-                else timer <= timer - 1'b1;
-            end
-
-            // --------------------------------------------------------
-            // Two auto-refreshes
-            S_INIT_REF1: begin
-                issue_cmd(CMD_AUTO_REF, {ROW_BITS{1'b0}}, {BANK_BITS{1'b0}});
-                timer <= tRFC - 2;
-                state <= S_INIT_REF1_WAIT;
-            end
-
-            S_INIT_REF1_WAIT: begin
-                if (timer == 0) state <= S_INIT_REF2;
-                else timer <= timer - 1'b1;
-            end
-
-            S_INIT_REF2: begin
-                issue_cmd(CMD_AUTO_REF, {ROW_BITS{1'b0}}, {BANK_BITS{1'b0}});
-                timer <= tRFC - 2;
-                state <= S_INIT_REF2_WAIT;
-            end
-
-            S_INIT_REF2_WAIT: begin
-                if (timer == 0) state <= S_INIT_MODE;
-                else timer <= timer - 1'b1;
-            end
-
-            // --------------------------------------------------------
-            // Load mode register
-            S_INIT_MODE: begin
-                issue_cmd(CMD_LOAD_MODE, MODE_REG[ROW_BITS-1:0], {BANK_BITS{1'b0}});
-                timer <= 3 - 2;  // tMRD = 3 cycles
-                state <= S_INIT_MODE_WAIT;
-            end
-
-            S_INIT_MODE_WAIT: begin
-                if (timer == 0) begin
-                    init_done <= 1'b1;
-                    need_refresh <= 1'b0;
-                    refresh_cnt  <= 0;
-                    state <= S_IDLE;
-                end else
-                    timer <= timer - 1'b1;
-            end
-
-            // --------------------------------------------------------
-            S_IDLE: begin
-                if (need_refresh) begin
-                    // Must close all open rows before refresh
-                    need_refresh <= 1'b0;
-                    // Precharge all
-                    issue_cmd(CMD_PRECHARGE, {{(ROW_BITS-11){1'b0}}, 1'b1, {10{1'b0}}}, {BANK_BITS{1'b0}});
-                    for (i = 0; i < (1<<BANK_BITS); i = i+1)
-                        row_open[i] <= 1'b0;
-                    timer <= tRP - 2;
-                    state <= S_REFRESH;
+        case (ws)
+        W_IDLE: begin
+            if (!eng_busy && state == IDLE) begin
+                init_done <= 1'b1;
+                if (refresh_due) begin
+                    refresh_due <= 1'b0;
+                    e_ref   <= 1'b1;
+                    w_is_ref <= 1'b1; w_is_rd <= 1'b0; w_vfy <= 1'b0;
+                    ws <= W_WAIT;
                 end else if (vfy_req && !vfy_gate) begin
-                    cur_we    <= vfy_we;
-                    cur_addr  <= vfy_addr;
-                    cur_wdata <= vfy_wdata;
-                    cur_vfy   <= 1'b1;
-                    state     <= S_ACTIVE;
+                    e_addr <= vfy_addr; e_din <= vfy_wdata;
+                    e_rd <= !vfy_we; e_wr <= vfy_we;
+                    w_is_ref <= 1'b0; w_is_rd <= !vfy_we; w_vfy <= 1'b1;
+                    ws <= W_WAIT;
                 end else if (req) begin
-                    cur_we    <= we;
-                    cur_addr  <= addr;
-                    cur_wdata <= wdata;
-                    cur_vfy   <= 1'b0;
-                    state     <= S_ACTIVE;
+                    e_addr <= addr; e_din <= wdata;
+                    e_rd <= !we; e_wr <= we;
+                    w_is_ref <= 1'b0; w_is_rd <= !we; w_vfy <= 1'b0;
+                    if (!we) begin dbg_cnt <= 4'd0; dbg_run <= 1'b1; end
+                    ws <= W_WAIT;
                 end
             end
-
-            // --------------------------------------------------------
-            S_REFRESH: begin
-                if (timer == 0) begin
-                    issue_cmd(CMD_AUTO_REF, {ROW_BITS{1'b0}}, {BANK_BITS{1'b0}});
-                    timer <= tRFC - 2;
-                    state <= S_REFRESH_WAIT;
-                end else
-                    timer <= timer - 1'b1;
+        end
+        W_WAIT: begin
+            // the engine takes the command pulse on the next edge and raises eng_busy after that
+            if (data_ready) begin
+                if (w_vfy) vfy_rdata <= sdram_dq; else rdata <= sdram_dq;
             end
-
-            S_REFRESH_WAIT: begin
-                if (timer == 0)
-                    state <= S_IDLE;
-                else
-                    timer <= timer - 1'b1;
-            end
-
-            // --------------------------------------------------------
-            // Activate: open the target row (if not already open)
-            S_ACTIVE: begin
-                if (row_open[cur_bank] && open_row[cur_bank] == cur_row) begin
-                    // Page hit — row already open, skip ACTIVE
-                    if (cur_we)
-                        state <= S_WRITE;
-                    else
-                        state <= S_READ;
-                end else begin
-                    // Need to precharge first if a different row is open
-                    if (row_open[cur_bank]) begin
-                        issue_cmd(CMD_PRECHARGE,
-                            {{(ROW_BITS-11){1'b0}}, 1'b0, {10{1'b0}}},
-                            cur_bank);
-                        row_open[cur_bank] <= 1'b0;
-                        timer <= tRP - 2;
-                        state <= S_PRECHARGE_WAIT;
-                    end else begin
-                        issue_cmd(CMD_ACTIVE, cur_row, cur_bank);
-                        row_open[cur_bank] <= 1'b1;
-                        open_row[cur_bank] <= cur_row;
-                        timer <= tRCD - 2;
-                        state <= S_ACTIVE_WAIT;
-                    end
+            if (!eng_busy && !e_rd && !e_wr && !e_ref && state == IDLE && !(e_rd|e_wr|e_ref)) begin
+                // finished
+                ws <= W_IDLE;
+                if (!w_is_ref) begin
+                    if (w_vfy) begin vfy_ack <= 1'b1; vfy_gate <= 1'b1; end
+                    else ack <= 1'b1;
                 end
             end
-
-            S_ACTIVE_WAIT: begin
-                if (timer == 0) begin
-                    if (cur_we)
-                        state <= S_WRITE;
-                    else
-                        state <= S_READ;
-                end else
-                    timer <= timer - 1'b1;
-            end
-
-            // --------------------------------------------------------
-            // Read
-            S_READ: begin
-                // Issue CAS read (A10=0: no auto-precharge)
-                issue_cmd(CMD_READ,
-                    {{(ROW_BITS-COL_BITS-1){1'b0}}, 1'b0, cur_col},
-                    cur_bank);
-                // Wait CAS_LATENCY+2 cycles total from CAS issue to sample:
-                //  +1 because SDRAM cmd bus is registered (model sees READ at T+1)
-                //  +CAS_LAT pipeline shifts (data reaches cas_pipe[CAS_LAT] at T+1+CAS_LAT)
-                //  +1 because cas_valid check fires one cycle after pipeline fills (NBA)
-                // S_READ_DATA fires at T + (CAS_LATENCY+1) + 1 = T + CAS_LATENCY + 2.
-                timer <= CAS_LATENCY + 1;
-                state <= S_READ_CL;
-                if (!cur_vfy) begin dbg_cnt <= 4'd0; dbg_run <= 1'b1; end
-            end
-
-            S_READ_CL: begin
-                if (timer == 0)
-                    state <= S_READ_DATA;
-                else
-                    timer <= timer - 1'b1;
-            end
-
-            S_READ_DATA: begin
-                rdata <= sdram_dq;
-                if (cur_vfy) begin
-                    vfy_rdata <= sdram_dq;
-                    vfy_ack   <= 1'b1;
-                    vfy_gate  <= 1'b1;
-                end else begin
-                    ack <= 1'b1;
-                end
-                state <= S_IDLE;
-            end
-
-            // --------------------------------------------------------
-            // Write
-            S_WRITE: begin
-                // Issue CAS write (A10=0: no auto-precharge)
-                issue_cmd(CMD_WRITE,
-                    {{(ROW_BITS-COL_BITS-1){1'b0}}, 1'b0, cur_col},
-                    cur_bank);
-                dq_oe  <= 1'b1;
-                dq_out <= cur_wdata;
-                sdram_dqm <= {(DATA_WIDTH/8){1'b0}};
-                timer <= tWR - 1;
-                state <= S_WRITE_WAIT;
-            end
-
-            S_WRITE_WAIT: begin
-                dq_oe <= 1'b0;
-                if (timer == 0) begin
-                    if (cur_vfy) begin
-                        vfy_ack  <= 1'b1;
-                        vfy_gate <= 1'b1;
-                    end else
-                        ack <= 1'b1;
-                    state <= S_IDLE;
-                end else
-                    timer <= timer - 1'b1;
-            end
-
-            // --------------------------------------------------------
-            // Precharge (forced — different row in same bank)
-            S_PRECHARGE: begin
-                issue_cmd(CMD_PRECHARGE,
-                    {{(ROW_BITS-11){1'b0}}, 1'b0, {10{1'b0}}},
-                    cur_bank);
-                row_open[cur_bank] <= 1'b0;
-                timer <= tRP - 2;
-                state <= S_PRECHARGE_WAIT;
-            end
-
-            S_PRECHARGE_WAIT: begin
-                if (timer == 0) begin
-                    // Now issue ACTIVE for the new row
-                    issue_cmd(CMD_ACTIVE, cur_row, cur_bank);
-                    row_open[cur_bank] <= 1'b1;
-                    open_row[cur_bank] <= cur_row;
-                    timer <= tRCD - 2;
-                    state <= S_ACTIVE_WAIT;
-                end else
-                    timer <= timer - 1'b1;
-            end
-
-            default: state <= S_IDLE;
+        end
+        default: ws <= W_IDLE;
         endcase
     end
 end
 
 endmodule
-
-`default_nettype wire
-
