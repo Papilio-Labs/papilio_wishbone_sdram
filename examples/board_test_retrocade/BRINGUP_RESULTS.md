@@ -46,3 +46,20 @@ Findings (phase 0/90/270 at 100 MHz, 90 at 54 MHz, all with the line test):
 - The earlier 90 degree build that passed banks 0-1 had the short reset and no line test. Rebuilding that commit with only the long reset gave No Video, so video and the SDRAM result still vary together between builds. Cause not found.
 
 Not yet done: the LINETEST=0 builds (bins12) were built but could not be loaded because the board went to the DDR3 session. Nothing from the OSS flow was re-run after the CS fix.
+
+## Result 2026-12-28 (night): PASS on the board at 54 MHz, both toolchains
+
+Root causes found:
+1. The library controller had only ever been simulated. The simulation model returned read data one clock too late, which hid that the controller never worked on hardware (raw DQ capture: the chip never drove the bus).
+2. `papilio_sdram_ctrl.v` is now built on the command engine proven in the Mega Drive and SNES cores (auto-precharge on every access, CKE tied high, CS tied low, CL2, 54 MHz). Same interface to the wb wrapper and the verify engine. Sim model fixed to CAS_LAT clocks. All three sims pass.
+3. The rPLL CLKOUTP pin clock from our PLL settings gave no working SDRAM clock. A pin clock taken from the inverted controller clock (`~clk_sdram`, build flag `PIN_CLK_INV`) works.
+
+| Build | Clock | Pin clock | LUT/ALU | Result |
+|---|---|---|---|---|
+| Gowin EDA 1.9.11 | 54 MHz CL2 | ~clk (180 deg) | 4998 (24%), BSRAM 20 | 4 patterns PASS over 32 MB, corrupt word FAIL at 0x008000 (correct), address and data line tests clean, retention 60 s PASS |
+| OSS (yosys + nextpnr-himbaechel, SDRAM clk Fmax 146.9 MHz) | 54 MHz CL2 | ~clk | LUT4 1580 / LUT3 1282 / LUT2 886 / ALU 1266, BSRAM 20 | same: all PASS, retention PASS |
+| Gowin EDA | 100 MHz CL3 | ~clk | - | line tests pass; patterns fail sporadically (walking 1 at word 0 once, then all patterns at 0x008000 in cycle 2): timing margin, not solved |
+| Gowin EDA | 54 MHz, CLKOUTP pin clock (phases 0/90/180/270) | CLKOUTP | - | fail, identical at all phases: no SDRAM clock |
+
+Stills: `HDMI_still_gowin_54mhz_pass.png`, `HDMI_still_oss_54mhz_pass.png`.
+Not done: the 100 MHz margin, why CLKOUTP failed, LVCMOS33 vs no IO_TYPE on the board. HDMI capture showed No Video for long stretches late in the session even for bitstreams that had shown video before, also seen by the DDR3 session; it is not tied to the SDRAM result.

@@ -8,17 +8,17 @@ set -e
 DEG=${1:-0}; IOV=${2:-lvcmos33}
 HDMI=${3:-C:/development/sdram-bringup-build/hdmi/gateware}
 HERE=$(cd "$(dirname "$0")" && pwd -W)
-OUT=${OUT:-C:/development/sdram-bringup-build/oss_${DEG}_${IOV}}
+OUT=${OUT:-C:/development/sdram-bringup-build/oss54inv_${DEG}_${IOV}}
 export PATH=/c/oss-cad-suite/lib:/c/oss-cad-suite/bin:$PATH
 case $DEG in 0) P=0000;; 90) P=0100;; 180) P=1000;; 225) P=1010;; 270) P=1100;; *) echo bad phase; exit 2;; esac
 mkdir -p "$OUT"; cd "$OUT"
 LIB=$HERE/../../gateware
 HDMI_SRC=$(ls $HDMI/*.v | grep -v -E "wb_text_mode|wb_hdmi_colorbar|color_bar|wb_video_ctrl|TMDS_rPLL_2|gowin_rpll" | tr "\n" " ")
 cat > sdc.sdc <<SDC
-create_clock -name clk_sdram -period 9.97 [get_nets clk_sdram]
+create_clock -name clk_sdram -period ${SDRAM_PERIOD:-18.6} [get_nets clk_sdram]
 SDC
 cat > synth.ys <<YS
-read_verilog -sv -DPSDA_VAL=4'b$P -DPHASE_DEG=$DEG $HERE/top.v $HERE/sdram_bist_driver.v $LIB/papilio_sdram_wb.v $LIB/papilio_sdram_ctrl.v $LIB/papilio_sdram_verify.v $HDMI_SRC
+read_verilog -sv -DPSDA_VAL=4'b$P -DPHASE_DEG=$DEG -DPIN_CLK_INV $HERE/top.v $HERE/sdram_bist_driver.v $LIB/papilio_sdram_wb.v $LIB/papilio_sdram_ctrl.v $LIB/papilio_sdram_verify.v $HDMI_SRC
 hierarchy -top top
 synth_gowin -top top -family gw2a -json top.json
 tee -o stat.txt stat
