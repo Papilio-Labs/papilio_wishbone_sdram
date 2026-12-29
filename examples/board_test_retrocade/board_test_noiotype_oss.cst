@@ -1,0 +1,93 @@
+// board self-test pins: SDRAM noiotype, HDMI for oss flow
+IO_LOC "clk_27mhz" H11;
+IO_PORT "clk_27mhz" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_LOC "O_tmds_clk_p" P6;
+IO_LOC "O_tmds_clk_n" T6;
+IO_LOC "O_tmds_data_p[0]" P8;
+IO_LOC "O_tmds_data_n[0]" T8;
+IO_LOC "O_tmds_data_p[1]" T11;
+IO_LOC "O_tmds_data_n[1]" P11;
+IO_LOC "O_tmds_data_p[2]" R11;
+IO_LOC "O_tmds_data_n[2]" T12;
+IO_PORT "O_tmds_clk_p" IO_TYPE=LVCMOS33D DRIVE=4;
+IO_PORT "O_tmds_data_p[0]" IO_TYPE=LVCMOS33D DRIVE=4;
+IO_PORT "O_tmds_data_p[1]" IO_TYPE=LVCMOS33D DRIVE=4;
+IO_PORT "O_tmds_data_p[2]" IO_TYPE=LVCMOS33D DRIVE=4;
+IO_LOC "sdram_addr[0]"  N15;
+IO_LOC "sdram_addr[1]"  R16;
+IO_LOC "sdram_addr[2]"  P15;
+IO_LOC "sdram_addr[3]"  P16;
+IO_LOC "sdram_addr[4]"  H13;
+IO_LOC "sdram_addr[5]"  G14;
+IO_LOC "sdram_addr[6]"  G15;
+IO_LOC "sdram_addr[7]"  F14;
+IO_LOC "sdram_addr[8]"  F16;
+IO_LOC "sdram_addr[9]"  E15;
+IO_LOC "sdram_addr[10]" N16;
+IO_LOC "sdram_addr[11]" D14;
+IO_LOC "sdram_addr[12]" A15;
+IO_LOC "sdram_ba[0]" L16;
+IO_LOC "sdram_ba[1]" N14;
+IO_LOC "sdram_dq[0]"  K13;
+IO_LOC "sdram_dq[1]"  K12;
+IO_LOC "sdram_dq[2]"  K11;
+IO_LOC "sdram_dq[3]"  L13;
+IO_LOC "sdram_dq[4]"  H15;
+IO_LOC "sdram_dq[5]"  G16;
+IO_LOC "sdram_dq[6]"  H14;
+IO_LOC "sdram_dq[7]"  H16;
+IO_LOC "sdram_dq[8]"  C12;
+IO_LOC "sdram_dq[9]"  B12;
+IO_LOC "sdram_dq[10]" E16;
+IO_LOC "sdram_dq[11]" F15;
+IO_LOC "sdram_dq[12]" D16;
+IO_LOC "sdram_dq[13]" E10;
+IO_LOC "sdram_dq[14]" D10;
+IO_LOC "sdram_dq[15]" D11;
+IO_LOC "sdram_clk"   A14;  // Clock (100 MHz from PLL)
+IO_LOC "sdram_cke"   B14;  // Clock Enable (held high after init)
+IO_LOC "sdram_cs_n"  T9;   // Chip Select (active low)
+IO_LOC "sdram_ras_n" K15;  // Row Address Strobe (active low)
+IO_LOC "sdram_cas_n" K14;  // Column Address Strobe (active low)
+IO_LOC "sdram_we_n"  K16;  // Write Enable (active low)
+IO_LOC "sdram_dqm[0]" J15;  // DQML
+IO_LOC "sdram_dqm[1]" B13;  // DQMH
+IO_PORT "sdram_addr[0]" PULL_MODE=NONE;
+IO_PORT "sdram_addr[1]" PULL_MODE=NONE;
+IO_PORT "sdram_addr[2]" PULL_MODE=NONE;
+IO_PORT "sdram_addr[3]" PULL_MODE=NONE;
+IO_PORT "sdram_addr[4]" PULL_MODE=NONE;
+IO_PORT "sdram_addr[5]" PULL_MODE=NONE;
+IO_PORT "sdram_addr[6]" PULL_MODE=NONE;
+IO_PORT "sdram_addr[7]" PULL_MODE=NONE;
+IO_PORT "sdram_addr[8]" PULL_MODE=NONE;
+IO_PORT "sdram_addr[9]" PULL_MODE=NONE;
+IO_PORT "sdram_addr[10]" PULL_MODE=NONE;
+IO_PORT "sdram_addr[11]" PULL_MODE=NONE;
+IO_PORT "sdram_addr[12]" PULL_MODE=NONE;
+IO_PORT "sdram_ba[0]" PULL_MODE=NONE;
+IO_PORT "sdram_ba[1]" PULL_MODE=NONE;
+IO_PORT "sdram_dq[0]" PULL_MODE=NONE;
+IO_PORT "sdram_dq[1]" PULL_MODE=NONE;
+IO_PORT "sdram_dq[2]" PULL_MODE=NONE;
+IO_PORT "sdram_dq[3]" PULL_MODE=NONE;
+IO_PORT "sdram_dq[4]" PULL_MODE=NONE;
+IO_PORT "sdram_dq[5]" PULL_MODE=NONE;
+IO_PORT "sdram_dq[6]" PULL_MODE=NONE;
+IO_PORT "sdram_dq[7]" PULL_MODE=NONE;
+IO_PORT "sdram_dq[8]" PULL_MODE=NONE;
+IO_PORT "sdram_dq[9]" PULL_MODE=NONE;
+IO_PORT "sdram_dq[10]" PULL_MODE=NONE;
+IO_PORT "sdram_dq[11]" PULL_MODE=NONE;
+IO_PORT "sdram_dq[12]" PULL_MODE=NONE;
+IO_PORT "sdram_dq[13]" PULL_MODE=NONE;
+IO_PORT "sdram_dq[14]" PULL_MODE=NONE;
+IO_PORT "sdram_dq[15]" PULL_MODE=NONE;
+IO_PORT "sdram_clk" PULL_MODE=NONE;
+IO_PORT "sdram_cke" PULL_MODE=NONE;
+IO_PORT "sdram_cs_n" PULL_MODE=NONE;
+IO_PORT "sdram_ras_n" PULL_MODE=NONE;
+IO_PORT "sdram_cas_n" PULL_MODE=NONE;
+IO_PORT "sdram_we_n" PULL_MODE=NONE;
+IO_PORT "sdram_dqm[0]" PULL_MODE=NONE;
+IO_PORT "sdram_dqm[1]" PULL_MODE=NONE;

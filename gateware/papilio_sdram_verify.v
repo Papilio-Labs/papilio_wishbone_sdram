@@ -25,6 +25,7 @@ module papilio_sdram_verify #(
     input  wire [1:0]            pattern,
     input  wire [ADDR_WIDTH-1:0] start_addr,
     input  wire [ADDR_WIDTH-1:0] size,        // in words
+    input  wire                  inject_err,  // test hook: flip bit 0 of the word written at start+size/2
 
     // Status (to WB domain — read as level signals)
     output reg                   running,
@@ -135,7 +136,8 @@ always @(posedge clk or posedge rst) begin
                 end else begin
                     ctrl_we     <= 1'b1;
                     ctrl_addr   <= cur_addr;
-                    ctrl_wdata  <= gen_data(cur_addr, cur_pattern, lfsr_wr);
+                    ctrl_wdata  <= gen_data(cur_addr, cur_pattern, lfsr_wr) ^
+                                   ((inject_err && cur_addr == cur_start + (cur_size >> 1)) ? {{(DATA_WIDTH-1){1'b0}},1'b1} : {DATA_WIDTH{1'b0}});
                     ctrl_req    <= 1'b1;
                     state       <= S_WRITE_ACK;
                 end

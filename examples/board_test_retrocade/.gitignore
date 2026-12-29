@@ -1,0 +1,3 @@
+sim/*.vvp
+sim/*.log
+sim/tb_dbg.v

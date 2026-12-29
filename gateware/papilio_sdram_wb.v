@@ -88,6 +88,7 @@ reg [ADDR_WIDTH-1:0] dir_addr_reg;
 // Verify engine control
 reg        vfy_start;
 reg [1:0]  vfy_pattern;
+reg        vfy_inject;   // VFY_CTRL[6]: test hook, corrupt one word written by the verify engine
 reg [ADDR_WIDTH-1:0] vfy_start_addr;
 reg [ADDR_WIDTH-1:0] vfy_size;
 
@@ -122,7 +123,8 @@ reg [DATA_WIDTH-1:0]  cdc_rdata_wb;
 reg [ADDR_WIDTH-1:0]  sdram_req_addr;
 reg [DATA_WIDTH-1:0]  sdram_req_wdata;
 reg                   sdram_req_we;
-reg                   ctrl_req;          // single-cycle pulse to controller
+reg                   ctrl_req;          // pulse to controller, repeated until it accepts
+reg                   req_pend;          // request captured, waiting for ctrl ack
 
 wire                  ctrl_ack;
 wire [DATA_WIDTH-1:0] ctrl_rdata;
@@ -194,6 +196,7 @@ papilio_sdram_verify #(
     .pattern    (vfy_pattern),
     .start_addr (vfy_start_addr),
     .size       (vfy_size),
+    .inject_err (vfy_inject),
     .running    (vfy_running),
     .done       (vfy_done),
     .pass       (vfy_pass),
@@ -217,6 +220,7 @@ always @(posedge clk_sdram or posedge rst) begin
         req_tog_s3  <= 1'b0;
         ack_tog_sdram <= 1'b0;
         ctrl_req    <= 1'b0;
+        req_pend    <= 1'b0;
         sdram_req_addr  <= {ADDR_WIDTH{1'b0}};
         sdram_req_wdata <= {DATA_WIDTH{1'b0}};
         sdram_req_we    <= 1'b0;
@@ -225,17 +229,22 @@ always @(posedge clk_sdram or posedge rst) begin
         req_tog_s1 <= req_tog_wb;
         req_tog_s2 <= req_tog_s1;
         req_tog_s3 <= req_tog_s2;
-        ctrl_req   <= 1'b0;
+        // The controller only samples req while idle (not during refresh or the tail of the
+        // previous access), so a single-cycle pulse can be lost and the WB master would hang.
+        // Re-pulse while the request is pending and the controller is idle, never in the
+        // ack cycle (ctrl is idle then, a pulse would repeat the finished access).
+        ctrl_req   <= req_pend && !ctrl_busy && !ctrl_ack;
 
         if (req_edge_sdram) begin
             // Capture the request (WB side holds stable until ack)
             sdram_req_addr  <= cdc_addr_wb;
             sdram_req_wdata <= cdc_wdata_wb;
             sdram_req_we    <= cdc_we_wb;
-            ctrl_req        <= 1'b1;
+            req_pend        <= 1'b1;
         end
 
         if (ctrl_ack) begin
+            req_pend        <= 1'b0;
             cdc_rdata_sdram <= ctrl_rdata;
             ack_tog_sdram   <= ~ack_tog_sdram;
         end
@@ -259,6 +268,7 @@ always @(posedge clk or posedge rst) begin
         dir_addr_reg   <= {ADDR_WIDTH{1'b0}};
         vfy_start      <= 1'b0;
         vfy_pattern    <= 2'b0;
+        vfy_inject     <= 1'b0;
         vfy_start_addr <= {ADDR_WIDTH{1'b0}};
         vfy_size       <= {ADDR_WIDTH{1'b0}};
     end else begin
@@ -320,6 +330,7 @@ always @(posedge clk or posedge rst) begin
                             4'h2: dir_addr_reg <= wb_dat_i[ADDR_WIDTH-1:0];
                             4'h4: begin
                                 vfy_pattern <= wb_dat_i[1:0];
+                                vfy_inject  <= wb_dat_i[6];
                                 if (wb_dat_i[7]) vfy_start <= 1'b1;
                             end
                             4'h5: vfy_start_addr <= wb_dat_i[ADDR_WIDTH-1:0];
