@@ -1,6 +1,6 @@
 {
   "name": "papilio_wishbone_sdram",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Wishbone SDRAM controller for Papilio FPGA boards — multi-port arbiter, hardware memory verification, paged ESP32 access (W9825G6KH-6 and compatible SDR SDRAM)",
   "keywords": [
     "papilio",
@@ -30,7 +30,7 @@
     },
     {
       "name": "papilio_os",
-      "version": "*",
+      "version": ">=0.4.0",
       "optional": true
     }
   ],

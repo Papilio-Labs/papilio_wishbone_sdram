@@ -132,7 +132,7 @@ bool ok = sdram.verify(SDRAM_PAT_ADDR, 0x100000, 4096);
 #include <PapilioSdram.h>
 #include <PapilioSdramOS.h>
 
-PapilioSdram   sdram(&wb);
+PapilioSdram   sdram(0x8000);
 PapilioSdramOS sdramOS(&sdram);  // auto-registers all commands
 ```
 
@@ -144,10 +144,18 @@ sdram read <addr>                   — read word (hex address)
 sdram write <addr> <data>           — write word
 sdram fill <addr> <count> <value>   — fill region
 sdram dump <addr> [count=16]        — hex dump
-sdram verify [pattern] [start] [size]  — hardware verification
+sdram verify [pattern] [start] [size]  — hardware verification (waits for the result)
+sdram verifystart [pattern] [start] [size]  — start a verification and return
+sdram verifyresult                  — running, PASS, or FAIL with the first bad address
 sdram tutorial                      — interactive guided walkthrough
 sdram help                          — show all commands
 ```
+
+**For AI and automation (Papilio OS 0.4.0 machine mode):** the commands print through `PapilioOS.out()`, so their output comes
+back in the reply, and they publish argument specs and read-only flags, so the Papilio Loader MCP shows them as `sdram_status`,
+`sdram_read`, `sdram_write`, ... tools. Addresses and data are hex. `tutorial` is hidden from machines. A machine call must answer
+within a few seconds, so for long runs use `sdram verifystart [pattern] [start] [size]` (returns at once) and poll
+`sdram verifyresult` (running, PASS, or FAIL with the first failing address) instead of `sdram verify`, which waits.
 
 ---
 
