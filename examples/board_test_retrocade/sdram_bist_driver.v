@@ -22,7 +22,8 @@ module sdram_bist_driver #(
     parameter        RET_SEC      = 60,
     parameter [31:0] CLK_HZ       = 32'd27000000,
     parameter [31:0] TIMEOUT_CLKS = 32'd810000000, // 30 s per verify run
-    parameter        PHASE_DEG    = 0             // shown on screen only
+    parameter        PHASE_DEG    = 0,            // shown on screen only
+    parameter        LINETEST     = 1             // 1: run the address/data line test before the verify runs
 ) (
     input  wire        clk,
     input  wire        rst,
@@ -61,6 +62,11 @@ reg        c_nofail;             // with st_c==3: 1 = the run passed, 0 = failed
 reg [23:0] fa_c;
 reg [31:0] gx_p0, gx_p1, gx_p2, gx_p3, gx_c;   // {expected, got} at the first failing word
 reg [23:0] fa_tmp;
+reg [23:0] at_ok;      // address line test: bit k = word at 1<<k read back correctly
+reg [15:0] at_a0;      // value read back from address 0 after all writes
+reg [15:0] dq_err;     // OR of (got ^ expected) in the data line test
+reg [5:0]  ai;
+reg [127:0] dbgw;      // raw DQ samples after the last direct read
 reg [2:0]  st_r;                 // retention: 0 idle 1 write 2 wait 3 read 4 pass 5 fail
 reg [15:0] ret_err;
 reg [23:0] ret_fa;
@@ -262,6 +268,21 @@ function [7:0] chr;
                 else               chr = at("RUNNING", 7, c - 9);
             end
         end
+        4'd13: begin
+            chr = at("ADDR LINE TEST A0-A23", 21, c);
+            if (c >= 24 && c < 48) chr = at_ok[c - 24] ? "." : "X";
+        end
+        4'd14: begin
+            chr = at("ADDR0 READBACK 0X", 17, c);
+            if (c >= 17 && c < 21) chr = hx(at_a0[4*(20-c) +: 4]);
+            if (c >= 22 && c < 38) chr = at("DQ ERR MASK 0X", 14, c - 22);
+            if (c >= 36 && c < 40) chr = hx(dq_err[4*(39-c) +: 4]);
+        end
+        4'd15: begin
+            chr = at("RD DQ SAMPLES", 13, c);   // DQ on 8 edges after the last read (expect 7FFF)
+            if (c >= 14 && c < 54 && ((c - 14) % 5) != 4)
+                chr = hx(dbgw[16*((c - 14) / 5) + 4*(3 - ((c - 14) % 5)) +: 4]);
+        end
         default: ;
         endcase
     end
@@ -318,6 +339,23 @@ localparam [5:0]
     S_RR_CHK   = 6'd25,
     S_RET_FIN  = 6'd26,
     S_WAITLOCK = 6'd28,
+    S_AT_WA    = 6'd30,
+    S_AT_WD    = 6'd31,
+    S_AT_WN    = 6'd32,
+    S_AT_RA    = 6'd33,
+    S_AT_RD    = 6'd34,
+    S_AT_RC    = 6'd35,
+    S_DQ_WA    = 6'd36,
+    S_DQ_WD    = 6'd37,
+    S_DQ_WN    = 6'd38,
+    S_DQ_RA    = 6'd39,
+    S_DQ_RD    = 6'd49,
+    S_DQ_RC    = 6'd50,
+    S_DB_0     = 6'd51,
+    S_DB_1     = 6'd52,
+    S_DB_2     = 6'd53,
+    S_DB_3     = 6'd54,
+    S_DB_4     = 6'd55,
     S_BUS_I    = 6'd40,
     S_BUS_W    = 6'd41,
     S_BUS_G    = 6'd42,
@@ -343,6 +381,27 @@ reg        pass_rd;
 
 wire [3:0] pat_i = {1'b0, idx[3:1]};
 wire       half1 = idx[0];
+
+// address line test: ai 0 -> address 0; ai 1..24 -> address 1<<(ai-1)
+function [23:0] at_addr;
+    input [5:0] n;
+    begin
+        at_addr = (n == 6'd0) ? 24'h0 : (24'h1 << (n - 6'd1));
+    end
+endfunction
+function [15:0] at_data;
+    input [5:0] n;
+    begin
+        at_data = 16'h1357 ^ ({10'h0, n} * 16'h0421);
+    end
+endfunction
+// data line test: ai 0..15 -> 1<<n, 16..31 -> ~(1<<(n-16)), address 0x0A0000+n
+function [15:0] dq_data;
+    input [5:0] n;
+    begin
+        dq_data = (n < 6'd16) ? (16'h1 << n) : ~(16'h1 << (n - 6'd16));
+    end
+endfunction
 
 function [15:0] ret_data;
     input [15:0] i;
@@ -372,6 +431,7 @@ always @(posedge clk or posedge rst) begin
         wb_adr <= 16'h0; wb_dat_o <= 32'h0; wb_we <= 1'b0; wb_cyc <= 1'b0; wb_stb <= 1'b0;
         st_p0 <= 0; st_p1 <= 0; st_p2 <= 0; st_p3 <= 0;
         fa_p0 <= 0; fa_p1 <= 0; fa_p2 <= 0; fa_p3 <= 0;
+        dbgw <= 0; at_ok <= 0; at_a0 <= 0; dq_err <= 0; ai <= 0;
         gx_p0 <= 0; gx_p1 <= 0; gx_p2 <= 0; gx_p3 <= 0; gx_c <= 0; fa_tmp <= 0;
         accf <= 0; c_nofail <= 0; st_c <= 0; fa_c <= 0; st_r <= 0; ret_err <= 0; ret_fa <= 0; ret_sec <= 0;
         run_count <= 0; idx <= 0; cur_start <= 0; cur_size <= 0; cur_pat <= 0; cur_inj <= 0;
@@ -395,7 +455,7 @@ always @(posedge clk or posedge rst) begin
         S_REND_C: bus(A_CHR, {24'h0, chr(rrow, rcol)}, 1'b1, S_REND_N);
         S_REND_N: begin
             if (rcol == 7'd63) begin
-                if (rrow == 4'd11) state <= rret;
+                if (rrow == 4'd15) state <= rret;
                 else begin rrow <= rrow + 4'd1; state <= S_REND_A; end
             end else begin
                 rcol <= rcol + 7'd1; state <= S_REND_C;
@@ -410,9 +470,46 @@ always @(posedge clk or posedge rst) begin
         S_WAITLOCK: if (pll_lock) begin rret <= S_INIT_RD; state <= S_REND; end
         S_INIT_RD: bus(A_CSR, 32'h0, 1'b0, S_INIT_CHK);
         S_INIT_CHK: begin
-            if (rd[0]) begin rret <= S_NEXT; state <= S_REND; end
+            if (rd[0]) begin
+                ai <= 6'd0;
+                if (LINETEST) state <= S_AT_WA; else begin rret <= S_NEXT; state <= S_REND; end
+            end
             else state <= S_INIT_RD;
         end
+
+        // ---------------- address line / data line test (direct port) ----------------
+        S_AT_WA: bus(A_DIRA, {8'h0, at_addr(ai)}, 1'b1, S_AT_WD);
+        S_AT_WD: bus(A_DIRD, {16'h0, at_data(ai)}, 1'b1, S_AT_WN);
+        S_AT_WN: begin
+            if (ai == 6'd24) begin ai <= 6'd0; state <= S_AT_RA; end
+            else begin ai <= ai + 6'd1; state <= S_AT_WA; end
+        end
+        S_AT_RA: bus(A_DIRA, {8'h0, at_addr(ai)}, 1'b1, S_AT_RD);
+        S_AT_RD: bus(A_DIRD, 32'h0, 1'b0, S_AT_RC);
+        S_AT_RC: begin
+            if (ai == 6'd0) at_a0 <= rd[15:0];
+            else at_ok[ai - 6'd1] <= (rd[15:0] == at_data(ai));
+            if (ai == 6'd24) begin ai <= 6'd0; state <= S_DQ_WA; end
+            else begin ai <= ai + 6'd1; state <= S_AT_RA; end
+        end
+        S_DQ_WA: bus(A_DIRA, 24'h0A0000 + {18'h0, ai}, 1'b1, S_DQ_WD);
+        S_DQ_WD: bus(A_DIRD, {16'h0, dq_data(ai)}, 1'b1, S_DQ_WN);
+        S_DQ_WN: begin
+            if (ai == 6'd31) begin ai <= 6'd0; state <= S_DQ_RA; end
+            else begin ai <= ai + 6'd1; state <= S_DQ_WA; end
+        end
+        S_DQ_RA: bus(A_DIRA, 24'h0A0000 + {18'h0, ai}, 1'b1, S_DQ_RD);
+        S_DQ_RD: bus(A_DIRD, 32'h0, 1'b0, S_DQ_RC);
+        S_DQ_RC: begin
+            dq_err <= dq_err | (rd[15:0] ^ dq_data(ai));
+            if (ai == 6'd31) state <= S_DB_0;
+            else begin ai <= ai + 6'd1; state <= S_DQ_RA; end
+        end
+        S_DB_0: bus(16'h8024, 32'h0, 1'b0, S_DB_1);
+        S_DB_1: begin dbgw[31:0]   <= rd; bus(16'h8028, 32'h0, 1'b0, S_DB_2); end
+        S_DB_2: begin dbgw[63:32]  <= rd; bus(16'h802C, 32'h0, 1'b0, S_DB_3); end
+        S_DB_3: begin dbgw[95:64]  <= rd; bus(16'h8030, 32'h0, 1'b0, S_DB_4); end
+        S_DB_4: begin dbgw[127:96] <= rd; rret <= S_NEXT; state <= S_REND; end
 
         // ---------------- run selector ----------------
         S_NEXT: begin

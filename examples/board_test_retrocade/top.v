@@ -12,6 +12,15 @@
 `ifndef PHASE_DEG
 `define PHASE_DEG 0
 `endif
+// SDRAM clock: 27 * (FBDIV+1) / (IDIV+1).  100.29 MHz default; the build script patches these for 54 MHz.
+`define PLL_IDIV 6
+`define PLL_FBDIV 25
+`define PLL_ODIV 8
+`define SD_REFRESH 780
+`define SD_INIT 20000
+`ifndef LINETEST
+`define LINETEST 1
+`endif
 
 module top (
     input  wire clk_27mhz,
@@ -35,9 +44,9 @@ module top (
     // ---- PLL: 27 * 26 / 7 = 100.29 MHz (IP-generator parameters from dev_wishbone_bus) ----
     wire clk_sdram, clk_sdram_pin, pll_lock;
     rPLL #(
-        .FCLKIN("27"), .DYN_IDIV_SEL("false"), .IDIV_SEL(6),
-        .DYN_FBDIV_SEL("false"), .FBDIV_SEL(25),
-        .DYN_ODIV_SEL("false"), .ODIV_SEL(8),
+        .FCLKIN("27"), .DYN_IDIV_SEL("false"), .IDIV_SEL(`PLL_IDIV),
+        .DYN_FBDIV_SEL("false"), .FBDIV_SEL(`PLL_FBDIV),
+        .DYN_ODIV_SEL("false"), .ODIV_SEL(`PLL_ODIV),
         .PSDA_SEL({`PSDA_VAL}), .DYN_DA_EN("false"), .DUTYDA_SEL("1000"),
         .CLKOUT_FT_DIR(1'b1), .CLKOUTP_FT_DIR(1'b1),
         .CLKOUT_DLY_STEP(0), .CLKOUTP_DLY_STEP(0),
@@ -52,12 +61,13 @@ module top (
     );
     assign sdram_clk = clk_sdram_pin;
 
-    // ---- reset: 255 clocks after configuration. Not gated by pll_lock, so HDMI and the
+    // ---- reset: 2^20 clocks after configuration. Not gated by pll_lock, so HDMI and the
     //      status screen still come up (showing PLL LOCK: N) if the SDRAM PLL does not lock.
-    reg [7:0] por = 8'd0;
-    reg       rst = 1'b1;
+    // 2^20 clocks = 39 ms: long enough for the HDMI PLL to lock before the video block leaves reset.
+    reg [19:0] por = 20'd0;
+    reg        rst = 1'b1;
     always @(posedge clk) begin
-        if (por != 8'hFF) por <= por + 8'd1;
+        if (por != 20'hFFFFF) por <= por + 20'd1;
         else rst <= 1'b0;
     end
 
@@ -67,13 +77,13 @@ module top (
     wire ack = sel_sd ? ack_sd : ack_hd;
     wire [31:0] dat_s2m = sel_sd ? dat_s_sd : dat_s_hd;
 
-    sdram_bist_driver #(.PHASE_DEG(`PHASE_DEG)) u_bist (
+    sdram_bist_driver #(.PHASE_DEG(`PHASE_DEG), .LINETEST(`LINETEST)) u_bist (
         .clk(clk), .rst(rst), .pll_lock(pll_lock),
         .wb_adr(adr), .wb_dat_o(dat_m2s), .wb_dat_i(dat_s2m), .wb_we(we),
         .wb_cyc(cyc), .wb_stb(stb), .sel_sdram(sel_sd), .sel_hdmi(sel_hd), .wb_ack(ack),
         .all_pass(), .any_fail());
 
-    papilio_sdram_wb u_sdram (
+    papilio_sdram_wb #(.REFRESH_INTERVAL(`SD_REFRESH), .INIT_WAIT(`SD_INIT)) u_sdram (
         .clk(clk), .rst(rst),
         .wb_adr_i(adr), .wb_dat_i(dat_m2s), .wb_dat_o(dat_s_sd), .wb_we_i(we),
         .wb_cyc_i(cyc & sel_sd), .wb_stb_i(stb & sel_sd), .wb_ack_o(ack_sd),

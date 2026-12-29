@@ -148,6 +148,7 @@ wire [DATA_WIDTH-1:0] vfy_fail_got, vfy_fail_exp;
 // Controller and verify engine instantiation
 // ============================================================
 // Route SDRAM domain requests: WB CDC has priority; verify engine uses vfy_* ports on ctrl
+wire [8*DATA_WIDTH-1:0] dbg_dq;
 papilio_sdram_ctrl #(
     .ROW_BITS(ROW_BITS), .COL_BITS(COL_BITS), .BANK_BITS(BANK_BITS),
     .DATA_WIDTH(DATA_WIDTH),
@@ -183,7 +184,8 @@ papilio_sdram_ctrl #(
     .sdram_ras_n(sdram_ras_n),
     .sdram_cas_n(sdram_cas_n),
     .sdram_we_n (sdram_we_n),
-    .sdram_dqm  (sdram_dqm)
+    .sdram_dqm  (sdram_dqm),
+    .dbg_dq     (dbg_dq)
 );
 
 papilio_sdram_verify #(
@@ -325,6 +327,10 @@ always @(posedge clk or posedge rst) begin
                             4'h6: wb_dat_o <= {{(32-ADDR_WIDTH){1'b0}}, vfy_size};
                             4'h7: wb_dat_o <= {{(32-ADDR_WIDTH){1'b0}}, vfy_fail_addr};
                             4'h8: wb_dat_o <= {vfy_fail_exp, vfy_fail_got};   // VFY_FAIL_DATA @0x0020
+                            4'h9: wb_dat_o <= dbg_dq[31:0];     // DBG_DQ0 @0x0024: samples 0,1
+                            4'hA: wb_dat_o <= dbg_dq[63:32];    // DBG_DQ1 @0x0028: samples 2,3
+                            4'hB: wb_dat_o <= dbg_dq[95:64];    // DBG_DQ2 @0x002C: samples 4,5
+                            4'hC: wb_dat_o <= dbg_dq[127:96];   // DBG_DQ3 @0x0030: samples 6,7
                             default: wb_dat_o <= 32'hDEADBEEF;
                         endcase
                     end else begin

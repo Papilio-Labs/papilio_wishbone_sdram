@@ -28,3 +28,21 @@
 - Read sample point (S_READ_DATA at CAS_LATENCY+2) is tuned to the simulation model, not the real chip: untested alternatives.
 - Retention (60 s) result never read for a passing configuration.
 - OSS builds were made before the chip-select fix and the reset change; rebuild before testing them.
+
+## Update 2026-12-28 (evening): board debugging after the CS pin fix
+
+All loads were Gowin builds, SRAM only, through the Papilio MCP.
+
+What changed in the self-test:
+- Power-on reset is now 2^20 clocks (39 ms). With the old 255-clock reset the HDMI block came out of reset before its PLL locked and video was unreliable.
+- Address-line and data-line test (rows 13-14) and a raw DQ capture (row 15): the controller records DQ on 8 consecutive clock edges after every direct-port READ (regs 0x24..0x30 of the wb wrapper).
+- `LINETEST` (driver parameter, build arg 4) and a 54 MHz SDRAM clock option (build arg 3).
+
+Findings (phase 0/90/270 at 100 MHz, 90 at 54 MHz, all with the line test):
+- All four patterns FAIL at word 0 with the same GOT values in every build: walking-1 GOT 4000, addr=data GOT 1E0E, random GOT BEA1. The same values appear at every phase and at both clock rates, so they are not timing effects.
+- Address-line test: only A10 reads back correctly. Address 0 reads back 0x22DB, which is the data written to address 1<<11.
+- Data-line test error mask 0xFFFF.
+- Raw DQ after the last read (expect 7FFF): BFFF on all 8 samples. BFFF is the value of the previous read, so the bus never changes after that READ command.
+- The earlier 90 degree build that passed banks 0-1 had the short reset and no line test. Rebuilding that commit with only the long reset gave No Video, so video and the SDRAM result still vary together between builds. Cause not found.
+
+Not yet done: the LINETEST=0 builds (bins12) were built but could not be loaded because the board went to the DDR3 session. Nothing from the OSS flow was re-run after the CS fix.

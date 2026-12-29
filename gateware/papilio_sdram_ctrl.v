@@ -73,7 +73,10 @@ module papilio_sdram_ctrl #(
     output reg                          sdram_ras_n,
     output reg                          sdram_cas_n,
     output reg                          sdram_we_n,
-    output reg  [DATA_WIDTH/8-1:0]      sdram_dqm
+    output reg  [DATA_WIDTH/8-1:0]      sdram_dqm,
+
+    // Debug: DQ sampled on each of the 8 clock edges after a direct-port READ command
+    output reg  [8*DATA_WIDTH-1:0]      dbg_dq
 );
 
 // ============================================================
@@ -108,6 +111,10 @@ reg                                  need_refresh;
 
 // Timer for wait states
 reg [14:0] timer;
+
+// Debug capture of DQ after a direct-port READ
+reg [3:0] dbg_cnt;
+reg       dbg_run;
 
 // Current request
 reg                               cur_we;
@@ -199,6 +206,9 @@ always @(posedge clk or posedge rst) begin
         refresh_cnt<= {$clog2(REFRESH_INTERVAL+1){1'b0}};
         need_refresh<= 1'b0;
         timer      <= 15'd0;
+        dbg_cnt    <= 4'd0;
+        dbg_run    <= 1'b0;
+        dbg_dq     <= {(8*DATA_WIDTH){1'b0}};
         rdata      <= {DATA_WIDTH{1'b0}};
         vfy_rdata  <= {DATA_WIDTH{1'b0}};
         for (i = 0; i < (1<<BANK_BITS); i = i+1) begin
@@ -213,6 +223,13 @@ always @(posedge clk or posedge rst) begin
         vfy_ack <= 1'b0;
         vfy_gate <= 1'b0;
         sdram_dqm <= {(DATA_WIDTH/8){1'b0}};
+
+        // Debug capture: sample DQ on 8 consecutive edges starting at the edge the READ reaches the SDRAM
+        if (dbg_run) begin
+            dbg_dq[dbg_cnt*DATA_WIDTH +: DATA_WIDTH] <= sdram_dq;
+            dbg_cnt <= dbg_cnt + 4'd1;
+            if (dbg_cnt == 4'd7) dbg_run <= 1'b0;
+        end
 
         // Refresh counter
         if (refresh_cnt == REFRESH_INTERVAL - 1) begin
@@ -390,6 +407,7 @@ always @(posedge clk or posedge rst) begin
                 // S_READ_DATA fires at T + (CAS_LATENCY+1) + 1 = T + CAS_LATENCY + 2.
                 timer <= CAS_LATENCY + 1;
                 state <= S_READ_CL;
+                if (!cur_vfy) begin dbg_cnt <= 4'd0; dbg_run <= 1'b1; end
             end
 
             S_READ_CL: begin

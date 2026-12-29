@@ -19,7 +19,7 @@ module hdmi_stub (
         endcase
     end
     task dump; integer r,c; reg [8*80-1:0] line; begin
-        for (r=0;r<12;r=r+1) begin line=0; for(c=0;c<80;c=c+1) line={line[8*79-1:0],screen[r*80+c]}; $display("|%0s|", line); end end endtask
+        for (r=0;r<16;r=r+1) begin line=0; for(c=0;c<80;c=c+1) line={line[8*79-1:0],screen[r*80+c]}; $display("|%0s|", line); end end endtask
 endmodule
 
 module tb;
