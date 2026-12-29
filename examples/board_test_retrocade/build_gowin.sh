@@ -5,11 +5,13 @@ DEG=${1:-0}; IOV=${2:-lvcmos33}; MHZ=${3:-54}; LT=${4:-1}
 HERE=$(cd "$(dirname "$0")" && pwd -W)
 LIB=$HERE/../../gateware
 HDMI=${HDMI:-C:/development/dev_wishbone_bus/libs/papilio_wishbone_hdmi/gateware}
-SFX=""; [ "$MHZ" != 54 ] && SFX="_${MHZ}mhz"; [ "$LT" != 1 ] && SFX="${SFX}_lt$LT"
+SFX=""; [ "$MHZ" != 54 ] && SFX="_${MHZ}mhz"; [ "$LT" != 1 ] && SFX="${SFX}_lt$LT"; [ -n "$PROVEN" ] && SFX="${SFX}_proven"; [ -n "$INV" ] && SFX="${SFX}_inv"
 OUT=${OUT:-C:/development/sdram-bringup-build/gowin_${DEG}_${IOV}${SFX}}
 case $DEG in 0) P=0000;; 90) P=0100;; 180) P=1000;; 225) P=1010;; 270) P=1100;; *) echo bad phase; exit 2;; esac
 mkdir -p "$OUT"; cd "$OUT"
 sed -e "s/\`define PSDA_VAL 4'b0000/\`define PSDA_VAL 4'b$P/" -e "s/\`define PHASE_DEG 0/\`define PHASE_DEG $DEG/" "$HERE/top.v" > top.v
+[ -n "$INV" ] && sed -i "1i \`define PIN_CLK_INV 1" top.v
+[ -n "$PROVEN" ] && sed -i "1i \`define PROVEN_PLL 1" top.v
 [ "$LT" != 1 ] && sed -i "s/\`define LINETEST 1/\`define LINETEST $LT/" top.v
 if [ "$MHZ" = 100 ]; then
   sed -i -e 's/`define PLL_IDIV 0/`define PLL_IDIV 6/' -e 's/`define PLL_FBDIV 1/`define PLL_FBDIV 25/' -e 's/`define PLL_ODIV 16/`define PLL_ODIV 8/' \

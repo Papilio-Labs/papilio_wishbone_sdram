@@ -45,6 +45,20 @@ module top (
 
     // ---- PLL: 27 * 26 / 7 = 100.29 MHz (IP-generator parameters from dev_wishbone_bus) ----
     wire clk_sdram, clk_sdram_pin, pll_lock;
+`ifdef PROVEN_PLL
+    // Exact clocking of the working Mega Drive core: video PLL 27 -> 155.25 MHz, main PLL 155.25 * 9/26 = 53.74 MHz,
+    // pin clock CLKOUTP at 180 degrees.
+    wire vid_lock, unused_p, unused_d, unused_d3, unused_d3b, unused_ser;
+    wire clk_serial;
+    rPLL #(.FCLKIN("27"), .IDIV_SEL(3), .FBDIV_SEL(22), .ODIV_SEL(4), .CLKFB_SEL("internal"), .DEVICE("GW2A-18C")) u_pll_vid (
+        .CLKIN(clk), .CLKOUT(clk_serial), .CLKOUTP(unused_p), .CLKOUTD(unused_d), .CLKOUTD3(unused_d3), .LOCK(vid_lock),
+        .RESET(1'b0), .RESET_P(1'b0), .CLKFB(1'b0), .FBDSEL(6'b0), .IDSEL(6'b0), .ODSEL(6'b0), .PSDA(4'b0), .DUTYDA(4'b0), .FDLY(4'b0));
+    wire unused_z80;
+    rPLL #(.FCLKIN("155.25"), .IDIV_SEL(25), .FBDIV_SEL(8), .ODIV_SEL(16), .PSDA_SEL("1000"), .DUTYDA_SEL("1000"),
+           .DYN_SDIV_SEL(2), .CLKFB_SEL("internal"), .CLKOUTD_SRC("CLKOUT"), .DEVICE("GW2A-18C")) u_pll_sdram (
+        .CLKIN(clk_serial), .CLKOUT(clk_sdram), .CLKOUTP(clk_sdram_pin), .CLKOUTD(unused_z80), .CLKOUTD3(unused_d3b), .LOCK(pll_lock),
+        .RESET(!vid_lock), .RESET_P(1'b0), .CLKFB(1'b0), .FBDSEL(6'b0), .IDSEL(6'b0), .ODSEL(6'b0), .PSDA(4'b0), .DUTYDA(4'b0), .FDLY(4'b0));
+`else
     rPLL #(
         .FCLKIN("27"), .DYN_IDIV_SEL("false"), .IDIV_SEL(`PLL_IDIV),
         .DYN_FBDIV_SEL("false"), .FBDIV_SEL(`PLL_FBDIV),
@@ -61,7 +75,12 @@ module top (
         .CLKFB(1'b0), .FBDSEL(6'd0), .IDSEL(6'd0), .ODSEL(6'd0), .PSDA(4'd0), .DUTYDA(4'd0),
         .FDLY(4'd0), .CLKOUTP(clk_sdram_pin), .CLKOUTD(), .CLKOUTD3()
     );
+`endif
+`ifdef PIN_CLK_INV
+    assign sdram_clk = ~clk_sdram;     // 180 degrees from the fabric instead of CLKOUTP
+`else
     assign sdram_clk = clk_sdram_pin;
+`endif
 
     // ---- reset: 2^20 clocks after configuration. Not gated by pll_lock, so HDMI and the
     //      status screen still come up (showing PLL LOCK: N) if the SDRAM PLL does not lock.
