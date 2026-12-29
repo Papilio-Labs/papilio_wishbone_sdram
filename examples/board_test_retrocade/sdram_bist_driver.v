@@ -66,7 +66,9 @@ reg [23:0] at_ok;      // address line test: bit k = word at 1<<k read back corr
 reg [15:0] at_a0;      // value read back from address 0 after all writes
 reg [15:0] dq_err;     // OR of (got ^ expected) in the data line test
 reg [5:0]  ai;
-reg [127:0] dbgw;      // raw DQ samples after the last direct read
+reg [127:0] dbgw, dbg1, dbg2;
+reg [95:0]  dbgt;
+reg [1:0]   pbi;      // raw DQ samples after the last direct read
 reg [2:0]  st_r;                 // retention: 0 idle 1 write 2 wait 3 read 4 pass 5 fail
 reg [15:0] ret_err;
 reg [23:0] ret_fa;
@@ -268,20 +270,31 @@ function [7:0] chr;
                 else               chr = at("RUNNING", 7, c - 9);
             end
         end
-        4'd13: begin
+        4'd13: if (LINETEST == 2) begin
+            chr = at("P1 FRESH RD A0", 14, c);
+            if (c >= 20 && c < 60 && ((c - 20) % 5) != 4) chr = hx(dbg1[16*((c - 20) / 5) + 4*(3 - ((c - 20) % 5)) +: 4]);
+        end else begin
             chr = at("ADDR LINE TEST A0-A23", 21, c);
             if (c >= 24 && c < 48) chr = at_ok[c - 24] ? "." : "X";
         end
-        4'd14: begin
+        4'd14: if (LINETEST == 2) begin
+            chr = at("P2 WR A5A5 RD A0", 16, c);
+            if (c >= 20 && c < 60 && ((c - 20) % 5) != 4) chr = hx(dbg2[16*((c - 20) / 5) + 4*(3 - ((c - 20) % 5)) +: 4]);
+        end else begin
             chr = at("ADDR0 READBACK 0X", 17, c);
             if (c >= 17 && c < 21) chr = hx(at_a0[4*(20-c) +: 4]);
             if (c >= 22 && c < 38) chr = at("DQ ERR MASK 0X", 14, c - 22);
             if (c >= 36 && c < 40) chr = hx(dq_err[4*(39-c) +: 4]);
         end
         4'd15: begin
+            if (LINETEST == 2) begin
+                chr = at("P3 WR 5A5A RD A1", 16, c);
+                if (c >= 20 && c < 60 && ((c - 20) % 5) != 4) chr = hx(dbgw[16*((c - 20) / 5) + 4*(3 - ((c - 20) % 5)) +: 4]);
+            end else begin
             chr = at("RD DQ SAMPLES", 13, c);   // DQ on 8 edges after the last read (expect 7FFF)
             if (c >= 14 && c < 54 && ((c - 14) % 5) != 4)
                 chr = hx(dbgw[16*((c - 14) / 5) + 4*(3 - ((c - 14) % 5)) +: 4]);
+            end
         end
         default: ;
         endcase
@@ -351,6 +364,10 @@ localparam [5:0]
     S_DQ_RA    = 6'd39,
     S_DQ_RD    = 6'd49,
     S_DQ_RC    = 6'd50,
+    S_PB_A     = 6'd56,
+    S_PB_W     = 6'd57,
+    S_PB_R     = 6'd58,
+    S_PB_X     = 6'd59,
     S_DB_0     = 6'd51,
     S_DB_1     = 6'd52,
     S_DB_2     = 6'd53,
@@ -431,7 +448,7 @@ always @(posedge clk or posedge rst) begin
         wb_adr <= 16'h0; wb_dat_o <= 32'h0; wb_we <= 1'b0; wb_cyc <= 1'b0; wb_stb <= 1'b0;
         st_p0 <= 0; st_p1 <= 0; st_p2 <= 0; st_p3 <= 0;
         fa_p0 <= 0; fa_p1 <= 0; fa_p2 <= 0; fa_p3 <= 0;
-        dbgw <= 0; at_ok <= 0; at_a0 <= 0; dq_err <= 0; ai <= 0;
+        dbgw <= 0; dbg1 <= 0; dbg2 <= 0; dbgt <= 0; pbi <= 0; at_ok <= 0; at_a0 <= 0; dq_err <= 0; ai <= 0;
         gx_p0 <= 0; gx_p1 <= 0; gx_p2 <= 0; gx_p3 <= 0; gx_c <= 0; fa_tmp <= 0;
         accf <= 0; c_nofail <= 0; st_c <= 0; fa_c <= 0; st_r <= 0; ret_err <= 0; ret_fa <= 0; ret_sec <= 0;
         run_count <= 0; idx <= 0; cur_start <= 0; cur_size <= 0; cur_pat <= 0; cur_inj <= 0;
@@ -472,7 +489,8 @@ always @(posedge clk or posedge rst) begin
         S_INIT_CHK: begin
             if (rd[0]) begin
                 ai <= 6'd0;
-                if (LINETEST) state <= S_AT_WA; else begin rret <= S_NEXT; state <= S_REND; end
+                if (LINETEST == 2) begin pbi <= 2'd0; state <= S_PB_A; end
+                else if (LINETEST) state <= S_AT_WA; else begin rret <= S_NEXT; state <= S_REND; end
             end
             else state <= S_INIT_RD;
         end
@@ -506,10 +524,22 @@ always @(posedge clk or posedge rst) begin
             else begin ai <= ai + 6'd1; state <= S_DQ_RA; end
         end
         S_DB_0: bus(16'h8024, 32'h0, 1'b0, S_DB_1);
+        S_PB_A: bus(A_DIRA, (pbi == 2'd2) ? 32'h1 : 32'h0, 1'b1, (pbi == 2'd0) ? S_PB_R : S_PB_W);
+        S_PB_W: bus(A_DIRD, (pbi == 2'd1) ? 32'hA5A5 : 32'h5A5A, 1'b1, S_PB_R);
+        S_PB_R: bus(A_DIRD, 32'h0, 1'b0, S_DB_0);
+        S_PB_X: state <= S_PB_X;
         S_DB_1: begin dbgw[31:0]   <= rd; bus(16'h8028, 32'h0, 1'b0, S_DB_2); end
         S_DB_2: begin dbgw[63:32]  <= rd; bus(16'h802C, 32'h0, 1'b0, S_DB_3); end
         S_DB_3: begin dbgw[95:64]  <= rd; bus(16'h8030, 32'h0, 1'b0, S_DB_4); end
-        S_DB_4: begin dbgw[127:96] <= rd; rret <= S_NEXT; state <= S_REND; end
+        S_DB_4: begin
+            dbgw[127:96] <= rd;
+            if (LINETEST == 2) begin
+                if (pbi == 2'd0) dbg1 <= {rd, dbgw[95:0]};
+                if (pbi == 2'd1) dbg2 <= {rd, dbgw[95:0]};
+                if (pbi == 2'd2) begin rret <= S_PB_X; state <= S_REND; end
+                else begin pbi <= pbi + 2'd1; state <= S_PB_A; end
+            end else begin rret <= S_NEXT; state <= S_REND; end
+        end
 
         // ---------------- run selector ----------------
         S_NEXT: begin

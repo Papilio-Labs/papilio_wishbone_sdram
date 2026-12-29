@@ -5,12 +5,12 @@ DEG=${1:-0}; IOV=${2:-lvcmos33}; MHZ=${3:-100}; LT=${4:-1}
 HERE=$(cd "$(dirname "$0")" && pwd -W)
 LIB=$HERE/../../gateware
 HDMI=${HDMI:-C:/development/dev_wishbone_bus/libs/papilio_wishbone_hdmi/gateware}
-SFX=""; [ "$MHZ" != 100 ] && SFX="_${MHZ}mhz"; [ "$LT" = 0 ] && SFX="${SFX}_nolt"
+SFX=""; [ "$MHZ" != 100 ] && SFX="_${MHZ}mhz"; [ "$LT" != 1 ] && SFX="${SFX}_lt$LT"
 OUT=${OUT:-C:/development/sdram-bringup-build/gowin_${DEG}_${IOV}${SFX}}
 case $DEG in 0) P=0000;; 90) P=0100;; 180) P=1000;; 225) P=1010;; 270) P=1100;; *) echo bad phase; exit 2;; esac
 mkdir -p "$OUT"; cd "$OUT"
 sed -e "s/\`define PSDA_VAL 4'b0000/\`define PSDA_VAL 4'b$P/" -e "s/\`define PHASE_DEG 0/\`define PHASE_DEG $DEG/" "$HERE/top.v" > top.v
-[ "$LT" = 0 ] && sed -i 's/`define LINETEST 1/`define LINETEST 0/' top.v
+[ "$LT" != 1 ] && sed -i "s/\`define LINETEST 1/\`define LINETEST $LT/" top.v
 if [ "$MHZ" = 54 ]; then
   sed -i -e 's/`define PLL_IDIV 6/`define PLL_IDIV 0/' -e 's/`define PLL_FBDIV 25/`define PLL_FBDIV 1/' -e 's/`define PLL_ODIV 8/`define PLL_ODIV 16/' \
          -e 's/`define SD_REFRESH 780/`define SD_REFRESH 400/' -e 's/`define SD_INIT 20000/`define SD_INIT 12000/' top.v
