@@ -18,6 +18,8 @@
 `define PLL_ODIV 16
 `define SD_REFRESH 400
 `define SD_INIT 12000
+`define SD_CAS 2
+`define SD_TRC 4
 `ifndef LINETEST
 `define LINETEST 1
 `endif
@@ -83,7 +85,7 @@ module top (
         .wb_cyc(cyc), .wb_stb(stb), .sel_sdram(sel_sd), .sel_hdmi(sel_hd), .wb_ack(ack),
         .all_pass(), .any_fail());
 
-    papilio_sdram_wb #(.REFRESH_INTERVAL(`SD_REFRESH), .INIT_WAIT(`SD_INIT)) u_sdram (
+    papilio_sdram_wb #(.REFRESH_INTERVAL(`SD_REFRESH), .INIT_WAIT(`SD_INIT), .CAS_LATENCY(`SD_CAS), .tRC(`SD_TRC), .tRFC(`SD_TRC)) u_sdram (
         .clk(clk), .rst(rst),
         .wb_adr_i(adr), .wb_dat_i(dat_m2s), .wb_dat_o(dat_s_sd), .wb_we_i(we),
         .wb_cyc_i(cyc & sel_sd), .wb_stb_i(stb & sel_sd), .wb_ack_o(ack_sd),

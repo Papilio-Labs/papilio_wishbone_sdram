@@ -13,7 +13,7 @@ sed -e "s/\`define PSDA_VAL 4'b0000/\`define PSDA_VAL 4'b$P/" -e "s/\`define PHA
 [ "$LT" != 1 ] && sed -i "s/\`define LINETEST 1/\`define LINETEST $LT/" top.v
 if [ "$MHZ" = 100 ]; then
   sed -i -e 's/`define PLL_IDIV 0/`define PLL_IDIV 6/' -e 's/`define PLL_FBDIV 1/`define PLL_FBDIV 25/' -e 's/`define PLL_ODIV 16/`define PLL_ODIV 8/' \
-         -e 's/`define SD_REFRESH 400/`define SD_REFRESH 780/' -e 's/`define SD_INIT 12000/`define SD_INIT 20000/' top.v
+         -e 's/`define SD_CAS 2/`define SD_CAS 3/' -e 's/`define SD_TRC 4/`define SD_TRC 6/' -e 's/`define SD_REFRESH 400/`define SD_REFRESH 780/' -e 's/`define SD_INIT 12000/`define SD_INIT 20000/' top.v
 fi
 cat > sdc.sdc <<SDC
 create_clock -name clk27 -period 37.037 [get_ports {clk_27mhz}]
