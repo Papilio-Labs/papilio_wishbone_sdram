@@ -17,6 +17,8 @@
  *   sdram fill <addr> <count> <value>  - Fill region
  *   sdram dump <addr> <count>  - Hex dump
  *   sdram verify [walking|addr|random|fill] [start] [size]  - Run hw verify
+ *   sdram verifystart [pattern] [start] [size]  - Start a verify and return
+ *   sdram verifyresult    - Running, PASS or FAIL
  *   sdram tutorial        - Interactive walkthrough
  */
 class PapilioSdramOS {
@@ -36,6 +38,8 @@ private:
     static void handleFill   (int argc, char** argv);
     static void handleDump   (int argc, char** argv);
     static void handleVerify (int argc, char** argv);
+    static void handleVerifyStart(int argc, char** argv);
+    static void handleVerifyResult(int argc, char** argv);
     static void handleTutorial(int argc, char** argv);
 
     static const char* patternName(SdramPattern p);

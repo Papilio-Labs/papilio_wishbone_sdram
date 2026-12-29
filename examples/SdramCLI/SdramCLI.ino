@@ -1,47 +1,44 @@
 /*
- * SdramCLI.ino — papilio_wishbone_sdram example
+ * SdramCLI.ino - papilio_wishbone_sdram example
  *
- * Initializes PapilioOS with SDRAM CLI commands. Connect a serial terminal
- * at 115200 baud and type 'sdram help' to see available commands.
+ * Starts PapilioOS with the SDRAM commands. Open a serial terminal at 115200 baud and type 'sdram help',
+ * or drive it from the Papilio Loader MCP (the sdram_* tools appear after app_connect).
  *
- * Hardware: Papilio Retrocade with SDRAM FPGA bitstream
+ * Hardware: Papilio Retrocade with a bitstream that has papilio_sdram_wb at 0x8000.
+ * Build with -DENABLE_PAPILIO_OS (the template's platformio.ini already does).
  */
 
+#include <Arduino.h>
+#include <SPI.h>
 #include <WishboneSPI.h>
 #include <PapilioOS.h>
 #include <PapilioSdram.h>
 #include <PapilioSdramOS.h>
 
-// Adjust CS pin for your hardware
-static const int WB_CS_PIN = 5;
+static const int kSpiClock = 1;
+static const int kSpiMiso = 4;
+static const int kSpiMosi = 2;
+static const int kSpiChipSelect = 3;
 
-WishboneSPI    wb(WB_CS_PIN);
-PapilioSdram   sdram(&wb);
-PapilioSdramOS sdramOS(&sdram);  // auto-registers 'sdram' commands
+SPIClass fpgaSPI;
+PapilioSdram   sdram(0x8000);
+PapilioSdramOS sdramOS(&sdram);   // registers the 'sdram' commands
 
 void setup() {
     Serial.begin(115200);
-    wb.begin();
-    PapilioOS.begin(Serial);
+    delay(1000);
+    fpgaSPI.begin(kSpiClock, kSpiMiso, kSpiMosi, kSpiChipSelect);
+    wishboneInit(&fpgaSPI, kSpiChipSelect);
+    PapilioOS.begin();
 
-    // Wait for SDRAM to complete initialization
-    Serial.print("Waiting for SDRAM...");
-    uint32_t t0 = millis();
-    while (!sdram.isReady()) {
-        if (millis() - t0 > 2000) {
-            Serial.println(" TIMEOUT (check FPGA bitstream)");
-            break;
-        }
-        delay(1);
-    }
-    if (sdram.isReady()) {
-        Serial.println(" OK");
-    }
+    Serial.print("Waiting for the SDRAM...");
+    if (sdram.begin(2000)) Serial.println(" ready");
+    else                   Serial.println(" TIMEOUT (check the FPGA bitstream)");
 
-    Serial.println("Type 'sdram help' for SDRAM commands.");
-    Serial.println("Type 'sdram tutorial' for a guided walkthrough.");
+    Serial.println("Type 'sdram help' for the SDRAM commands.");
 }
 
 void loop() {
-    PapilioOS.process();
+    PapilioOS.handle();
+    delay(10);
 }

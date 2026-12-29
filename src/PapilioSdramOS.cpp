@@ -10,83 +10,108 @@ PapilioSdramOS::PapilioSdramOS(PapilioSdram* device) : _device(device) {
 }
 
 void PapilioSdramOS::registerCommands() {
-    PapilioOS.registerCommand("sdram", "help",     handleHelp,     "Show all sdram commands");
-    PapilioOS.registerCommand("sdram", "status",   handleStatus,   "Show SDRAM controller status");
-    PapilioOS.registerCommand("sdram", "read",     handleRead,     "Read 16-bit word:  read <addr>");
-    PapilioOS.registerCommand("sdram", "write",    handleWrite,    "Write 16-bit word: write <addr> <data>");
-    PapilioOS.registerCommand("sdram", "fill",     handleFill,     "Fill region:       fill <addr> <count> <value>");
-    PapilioOS.registerCommand("sdram", "dump",     handleDump,     "Hex dump:          dump <addr> [count]");
-    PapilioOS.registerCommand("sdram", "verify",   handleVerify,   "Hardware verify:   verify [walking|addr|random|fill] [start] [size]");
-    PapilioOS.registerCommand("sdram", "tutorial", handleTutorial, "Interactive step-by-step walkthrough");
+    // Addresses and data are hex words (a 0x prefix is fine); counts are decimal or 0x hex.
+    static const PapilioArgSpec addrArg[]  = {{"addr", PAPILIO_ARG_STRING, true, "Hex word address, e.g. 0x10"}};
+    static const PapilioArgSpec writeArgs[] = {
+        {"addr", PAPILIO_ARG_STRING, true, "Hex word address"},
+        {"data", PAPILIO_ARG_STRING, true, "Hex 16-bit value"},
+    };
+    static const PapilioArgSpec fillArgs[] = {
+        {"addr", PAPILIO_ARG_STRING, true, "Hex word address"},
+        {"count", PAPILIO_ARG_INT, true, "Number of words"},
+        {"value", PAPILIO_ARG_STRING, true, "Hex 16-bit value"},
+    };
+    static const PapilioArgSpec dumpArgs[] = {
+        {"addr", PAPILIO_ARG_STRING, true, "Hex word address"},
+        {"count", PAPILIO_ARG_INT, false, "Words to show, 1-256 (default 16)"},
+    };
+    static const PapilioArgSpec verifyArgs[] = {
+        {"pattern", PAPILIO_ARG_STRING, false, "walking, addr, random or fill (default walking)"},
+        {"start", PAPILIO_ARG_STRING, false, "Hex start word address (default 0)"},
+        {"size", PAPILIO_ARG_INT, false, "Words to test (default: to the end)"},
+    };
+
+    PapilioOS.registerCommand("sdram", "help",     handleHelp,     "Show all sdram commands", nullptr, 0, true, false);
+    PapilioOS.registerCommand("sdram", "status",   handleStatus,   "Show SDRAM controller status", nullptr, 0, true, false);
+    PapilioOS.registerCommand("sdram", "read",     handleRead,     "Read a 16-bit word", addrArg, 1, true, false);
+    PapilioOS.registerCommand("sdram", "write",    handleWrite,    "Write a 16-bit word", writeArgs, 2, false, false);
+    PapilioOS.registerCommand("sdram", "fill",     handleFill,     "Fill a region with a value", fillArgs, 3, false, false);
+    PapilioOS.registerCommand("sdram", "dump",     handleDump,     "Hex dump of words", dumpArgs, 2, true, false);
+    PapilioOS.registerCommand("sdram", "verify",   handleVerify,   "Hardware verify, waits for the result (long runs outlast a machine call: use verifystart)", verifyArgs, 3, false, false);
+    PapilioOS.registerCommand("sdram", "verifystart",  handleVerifyStart,  "Start a hardware verify and return at once", verifyArgs, 3, false, false);
+    PapilioOS.registerCommand("sdram", "verifyresult", handleVerifyResult, "Show whether the verify is running, and its result", nullptr, 0, true, false);
+    PapilioOS.registerCommand("sdram", "tutorial", handleTutorial, "Interactive step-by-step walkthrough (people only)", nullptr, 0, true, true);
 }
 
 // ----------------------------------------------------------------
 void PapilioSdramOS::handleHelp(int argc, char** argv) {
-    Serial.println("sdram commands:");
-    Serial.println("  status                        - controller state");
-    Serial.println("  read <addr>                   - read word at hex address");
-    Serial.println("  write <addr> <data>           - write word");
-    Serial.println("  fill <addr> <count> <value>   - fill region");
-    Serial.println("  dump <addr> [count=16]        - hex dump");
-    Serial.println("  verify [walking|addr|random|fill] [start=0] [size=all]");
-    Serial.println("  tutorial                      - guided walkthrough");
+    PapilioOS.out().println("sdram commands:");
+    PapilioOS.out().println("  status                        - controller state");
+    PapilioOS.out().println("  read <addr>                   - read word at hex address");
+    PapilioOS.out().println("  write <addr> <data>           - write word");
+    PapilioOS.out().println("  fill <addr> <count> <value>   - fill region");
+    PapilioOS.out().println("  dump <addr> [count=16]        - hex dump");
+    PapilioOS.out().println("  verify [walking|addr|random|fill] [start=0] [size=all]");
+    PapilioOS.out().println("  verifystart [pattern] [start] [size] - start a verify, return at once");
+    PapilioOS.out().println("  verifyresult                  - running, PASS or FAIL");
+    PapilioOS.out().println("  tutorial                      - guided walkthrough");
 }
 
 // ----------------------------------------------------------------
 void PapilioSdramOS::handleStatus(int argc, char** argv) {
     if (!_instance) return;
     PapilioSdram* d = _instance->_device;
-    Serial.print("SDRAM status: ");
+    PapilioOS.out().print("SDRAM status: ");
     if (d->isReady()) {
-        Serial.println("READY (init_done)");
+        PapilioOS.out().println("READY (init_done)");
     } else {
-        Serial.println("NOT READY (waiting for init_done)");
+        PapilioOS.out().println("NOT READY (waiting for init_done)");
     }
-    Serial.printf("  Memory size:   %lu MB\r\n", d->getMemorySizeBytes() / (1024*1024));
-    Serial.printf("  Base address:  0x%04X\r\n", d->getBaseAddress());
-    Serial.printf("  Page size:     %u words (%u bytes)\r\n", SDRAM_PAGE_WORDS, SDRAM_PAGE_BYTES);
+    PapilioOS.out().printf("  Memory size:   %lu MB\r\n", d->getMemorySizeBytes() / (1024*1024));
+    PapilioOS.out().printf("  Base address:  0x%04X\r\n", d->getBaseAddress());
+    PapilioOS.out().printf("  Page size:     %u words (%u bytes)\r\n", SDRAM_PAGE_WORDS, SDRAM_PAGE_BYTES);
 }
 
 // ----------------------------------------------------------------
 void PapilioSdramOS::handleRead(int argc, char** argv) {
     if (!_instance || argc < 2) {
-        Serial.println("Usage: sdram read <addr>");
+        PapilioOS.out().println("Usage: sdram read <addr>");
         return;
     }
     uint32_t addr = strtoul(argv[1], nullptr, 16);
     uint16_t data = _instance->_device->readWord(addr);
-    Serial.printf("  [0x%06lX] = 0x%04X (%u)\r\n", addr, data, data);
+    PapilioOS.out().printf("  [0x%06lX] = 0x%04X (%u)\r\n", addr, data, data);
 }
 
 // ----------------------------------------------------------------
 void PapilioSdramOS::handleWrite(int argc, char** argv) {
     if (!_instance || argc < 3) {
-        Serial.println("Usage: sdram write <addr> <data>");
+        PapilioOS.out().println("Usage: sdram write <addr> <data>");
         return;
     }
     uint32_t addr = strtoul(argv[1], nullptr, 16);
     uint16_t data = (uint16_t)strtoul(argv[2], nullptr, 16);
     _instance->_device->writeWord(addr, data);
-    Serial.printf("  Wrote 0x%04X to [0x%06lX]\r\n", data, addr);
+    PapilioOS.out().printf("  Wrote 0x%04X to [0x%06lX]\r\n", data, addr);
 }
 
 // ----------------------------------------------------------------
 void PapilioSdramOS::handleFill(int argc, char** argv) {
     if (!_instance || argc < 4) {
-        Serial.println("Usage: sdram fill <addr> <count> <value>");
+        PapilioOS.out().println("Usage: sdram fill <addr> <count> <value>");
         return;
     }
     uint32_t addr  = strtoul(argv[1], nullptr, 16);
     uint32_t count = strtoul(argv[2], nullptr, 0);
     uint16_t val   = (uint16_t)strtoul(argv[3], nullptr, 16);
     _instance->_device->fill(addr, count, val);
-    Serial.printf("  Filled %lu words at 0x%06lX with 0x%04X\r\n", count, addr, val);
+    PapilioOS.out().printf("  Filled %lu words at 0x%06lX with 0x%04X\r\n", count, addr, val);
 }
 
 // ----------------------------------------------------------------
 void PapilioSdramOS::handleDump(int argc, char** argv) {
     if (!_instance || argc < 2) {
-        Serial.println("Usage: sdram dump <addr> [count=16]");
+        PapilioOS.out().println("Usage: sdram dump <addr> [count=16]");
         return;
     }
     uint32_t addr  = strtoul(argv[1], nullptr, 16);
@@ -95,11 +120,11 @@ void PapilioSdramOS::handleDump(int argc, char** argv) {
 
     PapilioSdram* d = _instance->_device;
     for (uint32_t i = 0; i < count; i++) {
-        if ((i % 8) == 0) Serial.printf("  %06lX: ", addr + i);
-        Serial.printf("%04X ", d->readWord(addr + i));
-        if ((i % 8) == 7) Serial.println("");
+        if ((i % 8) == 0) PapilioOS.out().printf("  %06lX: ", addr + i);
+        PapilioOS.out().printf("%04X ", d->readWord(addr + i));
+        if ((i % 8) == 7) PapilioOS.out().println("");
     }
-    if (count % 8 != 0) Serial.println("");
+    if (count % 8 != 0) PapilioOS.out().println("");
 }
 
 // ----------------------------------------------------------------
@@ -128,67 +153,88 @@ void PapilioSdramOS::handleVerify(int argc, char** argv) {
     uint32_t      start = (argc >= 3) ? strtoul(argv[2], nullptr, 16) : 0;
     uint32_t      size  = (argc >= 4) ? strtoul(argv[3], nullptr, 0) : SDRAM_TOTAL_WORDS;
 
-    Serial.printf("  Starting hardware verify: %s from 0x%06lX, %lu words...\r\n",
+    PapilioOS.out().printf("  Starting hardware verify: %s from 0x%06lX, %lu words...\r\n",
                      patternName(pat), start, size);
     d->startVerify(pat, start, size);
 
     uint32_t t0 = millis();
     while (d->verifyRunning()) {
         delay(100);
-        Serial.print(".");
+        PapilioOS.out().print(".");
     }
     uint32_t elapsed = millis() - t0;
-    Serial.println("");
-    Serial.printf("  Done in %lu ms. Result: %s\r\n", elapsed,
+    PapilioOS.out().println("");
+    PapilioOS.out().printf("  Done in %lu ms. Result: %s\r\n", elapsed,
                      d->verifyPassed() ? "PASS" : "FAIL");
     if (!d->verifyPassed()) {
-        Serial.printf("  First failure at word address: 0x%06lX\r\n", d->verifyFailAddress());
+        PapilioOS.out().printf("  First failure at word address: 0x%06lX\r\n", d->verifyFailAddress());
     }
 }
 
 // ----------------------------------------------------------------
+void PapilioSdramOS::handleVerifyStart(int argc, char** argv) {
+    if (!_instance) return;
+    PapilioSdram* d = _instance->_device;
+    SdramPattern pat = (argc >= 2) ? parsePattern(argv[1]) : SDRAM_PAT_WALKING;
+    uint32_t start = (argc >= 3) ? strtoul(argv[2], nullptr, 16) : 0;
+    uint32_t size  = (argc >= 4) ? strtoul(argv[3], nullptr, 0) : SDRAM_TOTAL_WORDS;
+    d->startVerify(pat, start, size);
+    PapilioOS.out().printf("  Verify started: %s from 0x%06lX, %lu words. Use sdram verifyresult.\r\n", patternName(pat), start, size);
+}
+
+void PapilioSdramOS::handleVerifyResult(int argc, char** argv) {
+    if (!_instance) return;
+    PapilioSdram* d = _instance->_device;
+    if (d->verifyRunning()) {
+        PapilioOS.out().println("  Verify: running");
+        return;
+    }
+    if (d->verifyPassed()) PapilioOS.out().println("  Verify: PASS");
+    else PapilioOS.out().printf("  Verify: FAIL, first failure at word address 0x%06lX\r\n", d->verifyFailAddress());
+}
+
 void PapilioSdramOS::handleTutorial(int argc, char** argv) {
     if (!_instance) return;
     PapilioSdram* d = _instance->_device;
 
-    Serial.println("\r\n=== SDRAM Tutorial ===");
-    Serial.println("This tutorial walks through using the external SDRAM on your Papilio Retrocade.");
-    Serial.println("Type 'exit' at any prompt to quit.\r\n");
+    PapilioOS.out().println("\r\n=== SDRAM Tutorial ===");
+    PapilioOS.out().println("This tutorial walks through using the external SDRAM on your Papilio Retrocade.");
+    PapilioOS.out().println("Type 'exit' at any prompt to quit.\r\n");
 
     // Step 1: Check status
-    Serial.println("Step 1: Check that the SDRAM controller has initialized.");
-    Serial.println("  Try: sdram status");
-    Serial.println("  The SDRAM needs ~200µs to initialize after power-up.");
+    PapilioOS.out().println("Step 1: Check that the SDRAM controller has initialized.");
+    PapilioOS.out().println("  Try: sdram status");
+    PapilioOS.out().println("  The SDRAM needs ~200µs to initialize after power-up.");
     if (!d->isReady()) {
-        Serial.println("  [WARNING] SDRAM is not yet ready. Check FPGA bitstream and hardware.");
+        PapilioOS.out().println("  [WARNING] SDRAM is not yet ready. Check FPGA bitstream and hardware.");
     } else {
-        Serial.println("  [OK] SDRAM is ready.");
+        PapilioOS.out().println("  [OK] SDRAM is ready.");
     }
 
     // Step 2: Write and read back
-    Serial.println("\r\nStep 2: Write and read a word.");
-    Serial.println("  Writing 0xBEEF to address 0x000010...");
+    PapilioOS.out().println("\r\nStep 2: Write and read a word.");
+    PapilioOS.out().println("  Writing 0xBEEF to address 0x000010...");
     d->writeWord(0x000010, 0xBEEF);
     uint16_t v = d->readWord(0x000010);
-    Serial.printf("  Read back: 0x%04X  %s\r\n", v,
+    PapilioOS.out().printf("  Read back: 0x%04X  %s\r\n", v,
                      (v == 0xBEEF) ? "[PASS]" : "[FAIL - check FPGA]");
 
     // Step 3: Memory verification
-    Serial.println("\r\nStep 3: Run hardware memory verification (small region).");
-    Serial.println("  Testing first 1024 words with walking-ones pattern...");
+    PapilioOS.out().println("\r\nStep 3: Run hardware memory verification (small region).");
+    PapilioOS.out().println("  Testing first 1024 words with walking-ones pattern...");
     bool ok = d->verify(SDRAM_PAT_WALKING, 0, 1024);
-    Serial.printf("  Result: %s\r\n", ok ? "PASS" : "FAIL");
+    PapilioOS.out().printf("  Result: %s\r\n", ok ? "PASS" : "FAIL");
 
     // Step 4: Full verify
-    Serial.println("\r\nStep 4: Run a full 32 MB verify (this takes ~1 second).");
-    Serial.println("  Try: sdram verify addr");
-    Serial.println("  While running, the HDMI display will continue unaffected.");
+    PapilioOS.out().println("\r\nStep 4: Run a full 32 MB verify (this takes ~1 second).");
+    PapilioOS.out().println("  Try: sdram verify addr");
+    PapilioOS.out().println("  While running, the HDMI display will continue unaffected.");
 
-    Serial.println("\r\n=== Tutorial complete ===");
-    Serial.println("Commands to explore further:");
-    Serial.println("  sdram dump 0 32         - Inspect first 32 words");
-    Serial.println("  sdram fill 0 1000 DEAD  - Fill region");
-    Serial.println("  sdram verify random     - Pseudo-random pattern test");
+    PapilioOS.out().println("\r\n=== Tutorial complete ===");
+    PapilioOS.out().println("Commands to explore further:");
+    PapilioOS.out().println("  sdram dump 0 32         - Inspect first 32 words");
+    PapilioOS.out().println("  sdram fill 0 1000 DEAD  - Fill region");
+    PapilioOS.out().println("  sdram verify random     - Pseudo-random pattern test");
 }
 
 #endif // ENABLE_PAPILIO_OS
