@@ -38,7 +38,7 @@ examples/SdramCLI/SdramCLI.ino — Example sketch
 
 ---
 
-## Register Map (Wishbone, BASE_ADDR = 0x8000)
+## Register Map (Wishbone, BASE_ADDR = 0xC000)
 
 | Offset | Name      | Access | Bits        | Description                        |
 |--------|----------|--------|-------------|-------------------------------------|
@@ -76,26 +76,26 @@ Total words: 4 × 8192 × 512 = 16,777,216 = 16M words = 32 MB
 ### Read CSR via raw WB
 ```python
 # Python (via papilio_dev_tools WB helper)
-csr = wb.read(0x8000)
+csr = wb.read(0xC000)
 init_done = (csr >> 0) & 1
 ```
 
 ### Single R/W via DIR_ADDR/DIR_DATA
 ```python
-wb.write(0x8008, 0x001234)   # DIR_ADDR = word address 0x1234
-wb.write(0x800C, 0xABCD)     # DIR_DATA write → triggers SDRAM write
-wb.write(0x8008, 0x001234)   # DIR_ADDR = word address 0x1234
-data = wb.read(0x800C)       # DIR_DATA read → triggers SDRAM read
+wb.write(0xC008, 0x001234)   # DIR_ADDR = word address 0x1234
+wb.write(0xC00C, 0xABCD)     # DIR_DATA write → triggers SDRAM write
+wb.write(0xC008, 0x001234)   # DIR_ADDR = word address 0x1234
+data = wb.read(0xC00C)       # DIR_DATA read → triggers SDRAM read
 ```
 
 ### Start hardware verify
 ```python
-wb.write(0x8014, 0)          # VFY_START = 0
-wb.write(0x8018, 0x100000)   # VFY_SIZE = 1M words
-wb.write(0x8010, 0x80)       # VFY_CTRL: start=1, pattern=walking-ones
-while not (wb.read(0x8010) & 0x100):
+wb.write(0xC014, 0)          # VFY_START = 0
+wb.write(0xC018, 0x100000)   # VFY_SIZE = 1M words
+wb.write(0xC010, 0x80)       # VFY_CTRL: start=1, pattern=walking-ones
+while not (wb.read(0xC010) & 0x100):
     time.sleep(0.1)           # Wait for done
-passed = (wb.read(0x8010) >> 9) & 1
+passed = (wb.read(0xC010) >> 9) & 1
 ```
 
 ### ESP32 API

@@ -11,7 +11,7 @@
 //              RET_SEC seconds, read them back and compare.
 // and shows the results as 80x26 text on papilio_hdmi_wb after every step.
 //
-// WB bus slaves: SDRAM wrapper at 0x8000.., HDMI block at 0x2000.. (sel_* outputs).
+// WB bus slaves: SDRAM wrapper at 0xC000.., HDMI block at 0x2000.. (sel_* outputs).
 
 `default_nettype none
 
@@ -44,8 +44,8 @@ module sdram_bist_driver #(
     output wire        any_fail
 );
 
-localparam [15:0] A_CSR   = 16'h8000, A_DIRA = 16'h8008, A_DIRD = 16'h800C,
-                  A_VCTRL = 16'h8010, A_VSTRT = 16'h8014, A_VSIZE = 16'h8018, A_VFAIL = 16'h801C, A_VFAIL2 = 16'h8020;
+localparam [15:0] A_CSR   = 16'hC000, A_DIRA = 16'hC008, A_DIRD = 16'hC00C,
+                  A_VCTRL = 16'hC010, A_VSTRT = 16'hC014, A_VSIZE = 16'hC018, A_VFAIL = 16'h801C, A_VFAIL2 = 16'h8020;
 localparam [15:0] A_MODE  = 16'h2000, A_ATTR = 16'h2023, A_CX = 16'h2021, A_CY = 16'h2022,
                   A_CHR   = 16'h2024, A_CLR  = 16'h202A;
 

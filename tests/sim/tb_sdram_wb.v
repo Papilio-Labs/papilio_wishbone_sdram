@@ -13,7 +13,7 @@ localparam DATA_WIDTH  = 16;
 localparam ROW_BITS    = 13;
 localparam COL_BITS    = 9;
 localparam INIT_WAIT   = 200;  // Fast for simulation
-localparam BASE_ADDR   = 16'h8000;
+localparam BASE_ADDR   = 16'hC000;
 
 // ---------------------------------------------------------------------------
 // Clock generation: 27 MHz WB clock, 100 MHz SDRAM clock

@@ -54,7 +54,7 @@
           "file": "gateware/papilio_sdram_wb.v",
           "module": "papilio_sdram_wb",
           "parameters": {
-            "BASE_ADDR": "16'h8000",
+            "BASE_ADDR": "16'hC000",
             "ROW_BITS": 13,
             "COL_BITS": 9,
             "BANK_BITS": 2,
@@ -89,7 +89,7 @@
     "wishbone": {
       "type": "slave",
       "tier": "extended",
-      "address_range": "8 KB (0x8000-0x9FFF)",
+      "address_range": "1.25 KB (0xC000-0xC4FF)",
       "data_width": 32,
       "burst_support": false,
       "features": ["read", "write", "paged_memory", "memory_verify"]
@@ -98,7 +98,7 @@
       "class": "PapilioSdram",
       "headers": ["PapilioSdram.h"],
       "init_params": {
-        "base_address": "0x8000"
+        "base_address": "0xC000"
       },
       "init_code": "begin()",
       "description": "SDRAM controller with paged read/write, memory verification, and status monitoring"

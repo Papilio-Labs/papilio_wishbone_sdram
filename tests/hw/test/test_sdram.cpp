@@ -1,13 +1,12 @@
 #include <Arduino.h>
 #include <unity.h>
+#include <SPI.h>
 #include <WishboneSPI.h>
 #include <PapilioSdram.h>
 
-// Configure SPI CS pin — adjust for your hardware
-static const int WB_CS_PIN = 5;
-
-static WishboneSPI wb(WB_CS_PIN);
-static PapilioSdram sdram(&wb, TEST_SDRAM_BASE_ADDR);
+// SPI link to the FPGA: GPIO 1-4 on the Retrocade
+static SPIClass fpgaSPI;
+static PapilioSdram sdram(TEST_SDRAM_BASE_ADDR);
 
 // ---------------------------------------------------------------------------
 void setUp(void) {
@@ -152,7 +151,8 @@ void setup(void) {
     delay(2000);  // Give hardware time to settle
     Serial.begin(115200);
 
-    wb.begin();
+    fpgaSPI.begin(1, 4, 2, 3);
+    wishboneInit(&fpgaSPI, 3);
     sdram.begin();
 
     UNITY_BEGIN();

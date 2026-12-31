@@ -4,7 +4,7 @@
  * Starts PapilioOS with the SDRAM commands. Open a serial terminal at 115200 baud and type 'sdram help',
  * or drive it from the Papilio Loader MCP (the sdram_* tools appear after app_connect).
  *
- * Hardware: Papilio Retrocade with a bitstream that has papilio_sdram_wb at 0x8000.
+ * Hardware: Papilio Retrocade with a bitstream that has papilio_sdram_wb at 0xC000.
  * Build with -DENABLE_PAPILIO_OS (the template's platformio.ini already does).
  */
 
@@ -21,7 +21,7 @@ static const int kSpiMosi = 2;
 static const int kSpiChipSelect = 3;
 
 SPIClass fpgaSPI;
-PapilioSdram   sdram(0x8000);
+PapilioSdram   sdram(0xC000);
 PapilioSdramOS sdramOS(&sdram);   // registers the 'sdram' commands
 
 void setup() {

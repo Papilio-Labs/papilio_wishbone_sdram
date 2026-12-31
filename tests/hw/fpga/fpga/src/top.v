@@ -1,4 +1,4 @@
-// Bus + SDRAM test design: slot 0 register block, extended tier papilio_sdram_wb at 0x8000 (54 MHz SDRAM clock).
+// Bus + SDRAM test design: slot 0 register block, extended tier papilio_sdram_wb at 0xC000 (54 MHz SDRAM clock).
 module top (
     input  wire clk_27mhz,
     input  wire spi_sclk,
@@ -36,7 +36,7 @@ module top (
                    .CLKFB(1'b0), .FBDSEL(6'b0), .IDSEL(6'b0), .ODSEL(6'b0), .PSDA(4'b0), .DUTYDA(4'b0), .FDLY(4'b0),
                    .CLKOUTP(), .CLKOUTD(), .CLKOUTD3());
 
-    papilio_sdram_wb #(.BASE_ADDR(16'h8000)) u_sdram (
+    papilio_sdram_wb #(.BASE_ADDR(16'hC000)) u_sdram (
         .clk(clk), .rst(rst),
         .wb_adr_i(ext_adr), .wb_dat_i(ext_dat_m2s), .wb_dat_o(ext_dat_s2m),
         .wb_we_i(ext_we), .wb_cyc_i(ext_cyc), .wb_stb_i(ext_stb), .wb_ack_o(ext_ack),

@@ -86,7 +86,7 @@ module papilio_sdram_ctrl #(
 ### `papilio_sdram_wb.v` — Wishbone Slave Wrapper
 
 Adapts the SDRAM controller to the Papilio Wishbone bus. Provides:
-- Register set at `BASE_ADDR` (default 0x8000)
+- Register set at `BASE_ADDR` (default 0xC000)
 - 1 KB paged window at `BASE_ADDR + 0x100`
 - Toggle-handshake Clock Domain Crossing (27 MHz WB ↔ 100 MHz SDRAM)
 - Instantiates both `papilio_sdram_ctrl` and `papilio_sdram_verify`
@@ -95,7 +95,7 @@ Adapts the SDRAM controller to the Papilio Wishbone bus. Provides:
 
 | Parameter    | Default     | Description                        |
 |-------------|-------------|------------------------------------|
-| `BASE_ADDR`  | `16'h8000`  | Wishbone base address              |
+| `BASE_ADDR`  | `16'hC000`  | Wishbone base address              |
 | `PAGE_BITS`  | 13          | Page number width (8192 pages)     |
 | `WIN_BITS`   | 10          | Window address bits (1024 words)   |
 
@@ -119,7 +119,7 @@ deterministic patterns. Runs at 100 MHz independently of the ESP32.
 
 ## Register Map
 
-All addresses are relative to `BASE_ADDR` (default `0x8000`).
+All addresses are relative to `BASE_ADDR` (default `0xC000`).
 Wishbone uses 32-bit word addressing; one WB word = one 32-bit register slot.
 
 | Offset | Name       | Access | Description                                       |
@@ -180,7 +180,7 @@ Total: 4 × 8192 × 512 × 2 bytes = 32 MB
 
 ```verilog
 papilio_sdram_wb #(
-    .BASE_ADDR(16'h8000)
+    .BASE_ADDR(16'hC000)
 ) u_sdram (
     .clk        (clk_27mhz),
     .clk_sdram  (clk_100mhz),   // From rPLL

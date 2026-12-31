@@ -3,7 +3,7 @@
 // Wishbone slave wrapper for papilio_sdram_ctrl
 // Provides paged access to 32 MB SDRAM through an 8 KB extended-tier slot.
 //
-// Address map (relative to BASE_ADDR, which defaults to 0x8000):
+// Address map (relative to BASE_ADDR, which defaults to 0xC000):
 //   0x0000 : CSR          [0]=init_done
 //   0x0004 : PAGE_REG     [12:0]=page number (13-bit → 8192 pages × 4 KB each = 32 MB)
 //   0x0008 : DIR_ADDR     [23:0]=direct SDRAM word address
@@ -22,7 +22,7 @@
 `default_nettype none
 
 module papilio_sdram_wb #(
-    parameter BASE_ADDR  = 16'h8000,
+    parameter BASE_ADDR  = 16'hC000,
     parameter ROW_BITS   = 13,
     parameter COL_BITS   = 9,
     parameter BANK_BITS  = 2,

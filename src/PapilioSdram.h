@@ -16,7 +16,7 @@
  * testing the full address range without stalling the SPI bus.
  *
  * @example
- *   PapilioSdram sdram(0x8000);
+ *   PapilioSdram sdram(0xC000);
  *   sdram.begin();
  *   sdram.writeWord(0x000000, 0xABCD);
  *   uint16_t v = sdram.readWord(0x000000); // returns 0xABCD
@@ -75,9 +75,9 @@ enum SdramPattern {
 class PapilioSdram {
 public:
     /**
-     * @param baseAddress Extended-tier base address (default 0x8000 matches top.v)
+     * @param baseAddress Extended-tier base address (default 0xC000 matches top.v)
      */
-    explicit PapilioSdram(uint16_t baseAddress = 0x8000);
+    explicit PapilioSdram(uint16_t baseAddress = 0xC000);
 
     /**
      * @brief Initialize and verify SDRAM controller is ready.

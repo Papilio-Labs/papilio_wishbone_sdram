@@ -41,14 +41,16 @@ For CLI support, define `ENABLE_PAPILIO_OS` and link with `papilio_os`.
 ## Quick Start
 
 ```cpp
+#include <SPI.h>
 #include <WishboneSPI.h>
 #include <PapilioSdram.h>
 
-WishboneSPI wb(/*cs=*/5);
-PapilioSdram sdram(&wb);
+SPIClass fpgaSPI;
+PapilioSdram sdram(0xC000);        // extended-tier base address (default)
 
 void setup() {
-    wb.begin();
+    fpgaSPI.begin(1, 4, 2, 3);     // SCLK, MISO, MOSI, CS: GPIO 1-4 on the Retrocade
+    wishboneInit(&fpgaSPI, 3);
 
     // Wait for SDRAM initialization (~200 µs after FPGA power-up)
     while (!sdram.isReady()) delay(1);
@@ -62,7 +64,7 @@ void setup() {
 
     // Block transfer (handles page boundaries automatically)
     uint16_t buf[512];
-    sdram.readBlock(0x008000, buf, 512);
+    sdram.readBlock(0x008000, buf, 512);   // word address 0x8000 in the SDRAM
 }
 ```
 
@@ -73,7 +75,7 @@ void setup() {
 ### Initialization
 
 ```cpp
-PapilioSdram sdram(&wb, 0x8000);  // base address optional, default 0x8000
+PapilioSdram sdram(0xC000);        // base address optional, default 0xC000
 sdram.begin();                     // optional: re-checks init_done
 bool ready = sdram.isReady();
 ```
@@ -132,7 +134,7 @@ bool ok = sdram.verify(SDRAM_PAT_ADDR, 0x100000, 4096);
 #include <PapilioSdram.h>
 #include <PapilioSdramOS.h>
 
-PapilioSdram   sdram(0x8000);
+PapilioSdram   sdram(0xC000);
 PapilioSdramOS sdramOS(&sdram);  // auto-registers all commands
 ```
 
@@ -163,7 +165,7 @@ within a few seconds, so for long runs use `sdram verifystart [pattern] [start] 
 
 ### Register Map
 
-Base address: `0x8000` (Wishbone extended tier).
+Base address: `0xC000` (Wishbone extended tier). The window spans `0xC000-0xC4FF`, clear of HDMI (`0x2000-0x9FFF`) and DDR3 (`0xA000-0xB0FF`).
 
 | Offset | Name      | Access | Description                                          |
 |--------|----------|--------|------------------------------------------------------|
@@ -200,7 +202,7 @@ rPLL #(.FCLKIN("27"), .IDIV_SEL(0), .FBDIV_SEL(1), .ODIV_SEL(16), .DEVICE("GW2A-
                .CLKFB(1'b0), .FBDSEL(6'b0), .IDSEL(6'b0), .ODSEL(6'b0), .PSDA(4'b0), .DUTYDA(4'b0), .FDLY(4'b0));
 
 // Instantiate in EXT_SLOT_CONNECT
-`define EXT_SLOT_SDRAM papilio_sdram_wb #(.BASE_ADDR(16'h8000)) u_sdram ( \
+`define EXT_SLOT_SDRAM papilio_sdram_wb #(.BASE_ADDR(16'hC000)) u_sdram ( \
     .clk(clk), .clk_sdram(clk_sdram), .rst(rst),                          \
     .wb_adr_i(wb_adr), .wb_dat_i(wb_dat_m2s), .wb_dat_o(wb_dat_sdram),   \
     .wb_we_i(wb_we), .wb_cyc_i(wb_cyc), .wb_stb_i(wb_stb_sdram),         \
