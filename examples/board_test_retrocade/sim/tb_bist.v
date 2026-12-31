@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 `timescale 1ns/100ps
 // Simulation of sdram_bist_driver + papilio_sdram_wb + SDRAM model + text-RAM stub.
 // Small geometry so it runs fast: ROW=4 COL=4 BANK=2 (1024 words).

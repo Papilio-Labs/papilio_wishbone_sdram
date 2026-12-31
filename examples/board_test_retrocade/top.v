@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // top.v - SDRAM library board self-test for the Papilio Retrocade (W9825G6KH-6, GW2A-18C)
 //
 // rPLL 27 MHz -> ~100.3 MHz, papilio_sdram_wb, sdram_bist_driver, papilio_hdmi_wb (text).

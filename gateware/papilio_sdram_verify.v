@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // papilio_sdram_verify.v
 // Hardware-accelerated SDRAM memory verification engine
 // Runs autonomously at SDRAM clock speed — ESP32 just starts and polls status.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // papilio_sdram_wb.v
 // Wishbone slave wrapper for papilio_sdram_ctrl
 // Provides paged access to 32 MB SDRAM through an 8 KB extended-tier slot.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // sdram_bist_driver.v
 // Self-test sequencer for papilio_sdram_wb on the Papilio Retrocade.
 //
