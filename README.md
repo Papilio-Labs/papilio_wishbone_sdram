@@ -260,4 +260,4 @@ See [AI_SKILL.md](AI_SKILL.md) for AI assistant guidance on this library.
 
 ## License
 
-MIT — see `library.json` for details.
+MIT — see `LICENSE`. One file is the exception: `gateware/papilio_sdram_ctrl.v` derives from nand2mario's `sdram.v` and stays GPL-3.0 (see its header). A design that includes that file is bound by the GPL-3.0 terms.

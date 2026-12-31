@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Licence: GPL-3.0. This file derives from nand2mario's sdram.v, which is GPL-3, so it stays GPL-3
+// even though the rest of this library is MIT. Original: https://github.com/nand2mario
 // papilio_sdram_ctrl.v
 // SDR SDRAM controller for the Papilio Retrocade (Winbond W9825G6KH-6)
 //
